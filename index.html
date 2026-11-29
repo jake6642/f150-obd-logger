@@ -164,7 +164,7 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;max-height:240px;ov
 // OBD core: ELM327 protocol, PID decoding, VIN/DTC parsing, alerts, CSV.
 // No DOM access here so it can be tested in node.
 const OBD = (() => {
-  const VERSION = '1.4';
+  const VERSION = '1.5';
   const C2F = c => c * 9 / 5 + 32;
   const trimPct = b => (b - 128) * 100 / 128;
 
@@ -232,8 +232,8 @@ const OBD = (() => {
   // Ford PCM enhanced data (mode 22). These are read-only requests. Decodes are from Ford forum
   // posts and are provisional until checked against a drive; the raw bytes are always logged too.
   const FORD_DECODE = {
-    '11B3': { name: 'trans_gear',   f: d => d[0] / 2 },
-    '11B8': { name: 'tcc_slip_rpm', f: d => (d.length > 1 ? 256 * d[0] + d[1] : d[0]) * 0.6103, dp: 0 },
+    '11B3': { name: 'trans_gear',   f: d => d[0] / 2 }, // checked Nov 29 against RPM/mph in all four gears
+    '11B8': { name: 'tcc_slip_rpm', f: d => (d.length > 1 ? 256 * d[0] + d[1] : d[0]) / 4, dp: 0 }, // raw/4 checked Nov 29: equals engine RPM at a stop in gear, ~0 when locked
     '1674': { name: 'tft_F',        f: d => (d.length > 1 ? 256 * d[0] + d[1] : d[0]) / 8, dp: 0 },
     '1E1C': { name: 'tft2_F',       f: d => { const a = d[0] > 127 ? d[0] - 256 : d[0]; return C2F(((a * 256 + (d[1] || 0)) * 9 / 8 + 320) / 10); }, dp: 0 },
   };
@@ -694,7 +694,7 @@ const OBD = (() => {
       if (c.startsWith('22') && c.length === 6) {
         const did = c.slice(2), tt = this.t, drive = Math.sin(tt / 9) > 0;
         const gear = drive ? (Math.sin(tt) > 0.3 ? 3 : 2) : 1;
-        const d = { '11B3': [gear * 2], '11B8': [0, Math.round((drive ? 120 : 600) / 0.6103) & 255], '1674': [(160 * 8) >> 8, (160 * 8) & 255],
+        const d = { '11B3': [gear * 2], '11B8': [(Math.round((drive ? 30 : 620) * 4) >> 8), Math.round((drive ? 30 : 620) * 4) & 255], '1674': [(160 * 8) >> 8, (160 * 8) & 255],
                     '1612': [0x2A], '1E04': [0x01, 0x90] }[did];
         return d ? '62' + did + d.map(x => x.toString(16).padStart(2, '0').toUpperCase()).join('') : '7F2231';
       }
@@ -754,7 +754,7 @@ if (typeof module !== 'undefined') module.exports = OBD;
     runtime_s:['Run time','s'], fuel_sys_b1:['Fuel loop',''],
     fuel_rail_psi:['Fuel rail','psi'], cmd_lambda:['Cmd lambda',''], abs_load_pct:['Abs load','%'], cmd_throttle_pct:['Cmd throttle','%'],
     rpm_per_mph:['RPM per mph','gear ratio proxy'],
-    trans_gear:['Trans gear*',''], tcc_slip_rpm:['Converter slip*','rpm'], tft_F:['Trans temp*','°F'], tft2_F:['Trans temp B*','°F'], gps_mph:['GPS speed','mph'], mi_with_mil:['Miles with CEL','mi'], mi_since_clear:['Miles since clear','mi'],
+    trans_gear:['Trans gear',''], tcc_slip_rpm:['Converter slip','rpm'], tft_F:['Trans temp','°F'], tft2_F:['Trans temp B*','°F'], gps_mph:['GPS speed','mph'], mi_with_mil:['Miles with CEL','mi'], mi_since_clear:['Miles since clear','mi'],
   };
   const store = {
     get(k){ try { return localStorage.getItem(k); } catch { return null; } },
