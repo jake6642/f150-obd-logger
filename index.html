@@ -1,0 +1,1022 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1216">
+<title>F-150 OBD Logger</title>
+<style>
+:root{--bg:#0f1216;--card:#181d24;--line:#2a313b;--text:#e8edf3;--mute:#8b96a5;--accent:#4aa3ff;--ok:#3ecf8e;--warn:#f5b03b;--alarm:#ff5d5d;--btn:#232a33}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){--bg:#f3f5f8;--card:#fff;--line:#dde2e8;--text:#141a21;--mute:#5d6875;--btn:#e9edf2}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:12px 16px 40px;max-width:760px;margin-inline:auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 12px}
+h1{font-size:19px;margin:0;letter-spacing:.2px}
+.pill{font-size:12px;padding:4px 10px;border-radius:99px;background:var(--btn);color:var(--mute);white-space:nowrap}
+.pill.on{background:rgba(62,207,142,.15);color:var(--ok)}
+.pill.rec{background:rgba(255,93,93,.15);color:var(--alarm)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+button{font:inherit;font-weight:600;border:0;border-radius:12px;padding:13px 14px;background:var(--btn);color:var(--text);flex:1 1 140px;min-height:48px}
+button.primary{background:var(--accent);color:#04121f}
+button.stop{background:var(--alarm);color:#200}
+button:disabled{opacity:.4}
+.mute{color:var(--mute);font-size:13px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}
+.kv b{font-weight:600;word-break:break-all}
+.vin{font:600 18px ui-monospace,Menlo,Consolas,monospace;letter-spacing:1px}
+.ok{color:var(--ok)}.bad{color:var(--alarm)}.warnc{color:var(--warn)}
+#alerts:empty{display:none}
+.alert{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.alert .ago{font-weight:500;font-size:12px;opacity:.8;white-space:nowrap}
+.alert.stale{opacity:.6}
+#history{margin-top:4px}
+#history ol{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-direction:column;gap:6px;max-height:320px;overflow:auto}
+#history li{font-size:13px;display:grid;grid-template-columns:auto 1fr;gap:4px 10px;padding:6px 0;border-top:1px solid var(--line)}
+#history li .tm{font-variant-numeric:tabular-nums;color:var(--mute)}
+#history li .warn{color:var(--warn)} #history li .alarm{color:var(--alarm)}
+.alert{border-radius:10px;padding:10px 12px;margin:6px 0;font-weight:600;font-size:14px}
+.alert.warn{background:rgba(245,176,59,.14);color:var(--warn)}
+.alert.alarm{background:rgba(255,93,93,.16);color:var(--alarm)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.tile .l{font-size:12px;color:var(--mute)}
+.tile .v{font:700 26px ui-monospace,Menlo,Consolas,monospace;margin-top:2px}
+.tile .r{font-size:11px;color:var(--mute)}
+.tile.hot{border-color:var(--warn)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chips button{flex:0 0 auto;min-height:40px;padding:8px 12px;font-weight:500}
+details summary{cursor:pointer;color:var(--mute);font-size:13px}
+pre{white-space:pre-wrap;word-break:break-all;font-size:11px;max-height:240px;overflow:auto;color:var(--mute)}
+.hide{display:none!important}
+.confirm{margin-top:12px;border:1px solid var(--alarm);border-radius:12px;padding:12px}
+.confirm ul{margin:8px 0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
+.howto{font-size:14px;max-width:65ch}
+.howto ol{padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.seg{display:flex;background:var(--btn);border-radius:12px;padding:3px;gap:3px}
+.seg button{min-height:40px;padding:8px;border-radius:9px;background:transparent;color:var(--mute);font-weight:600}
+.seg button.sel{background:var(--card);color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>F-150 OBD Logger</h1>
+  <span id="pill" class="pill">Not connected</span>
+</header>
+
+<div id="nobt" class="card hide">
+  <b>Web Bluetooth isn't available in this browser.</b>
+  <p class="mute">Open this page in Chrome on your Android phone, with Bluetooth and Location turned on. Samsung Internet and Firefox don't support it.</p>
+</div>
+
+<div class="card" id="connectCard">
+  <div class="row">
+    <button id="btnConnect" class="primary">Connect adapter</button>
+    <button id="btnDemo">Try demo</button>
+  </div>
+  <p class="mute" id="status">Plug the Amtifo in, turn the key to ON (engine running is best), then tap Connect and pick the adapter from the list.</p>
+  <div id="recover" class="row hide"><button id="btnRecover">Download last saved session</button></div>
+</div>
+
+<div class="card hide" id="demoBar" style="border-color:var(--warn)">
+  <b class="warnc">Demo mode: this is simulated data, not your truck.</b>
+  <div class="row" style="margin-top:10px"><button id="btnExitDemo" class="primary">Exit demo and connect to truck</button></div>
+</div>
+
+<div class="card hide" id="infoCard">
+  <div class="mute">VIN</div>
+  <div class="vin" id="vin">...</div>
+  <div class="mute" id="vinNote" style="margin-bottom:10px"></div>
+  <div class="kv">
+    <span class="mute">Codes</span><b id="codes">...</b>
+    <span class="mute">Protocol</span><b id="proto">...</b>
+    <span class="mute">Adapter</span><b id="elm">...</b>
+    <span class="mute">PIDs</span><b id="pidcount">...</b>
+    <span class="mute">Ford data</span><b id="fordcount">Not scanned</b>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <button id="btnScan">Scan transmission data</button>
+    <button id="btnClear">Clear codes</button>
+  </div>
+  <p class="mute hide" id="scanStat" style="margin:8px 0 0"></p>
+
+  <div class="confirm hide" id="clearBox" role="group" aria-labelledby="clearTitle">
+    <b id="clearTitle">Clear trouble codes?</b>
+    <ul class="mute">
+      <li>Erases stored and pending codes and their freeze-frame data, and turns off the check engine light.</li>
+      <li>Resets the emissions readiness monitors. They complete again after a few days of normal driving.</li>
+      <li>A code comes back if its problem is still there. The P0430 likely will.</li>
+      <li>This does not reliably reset transmission learning. See "Reset transmission learning" below.</li>
+    </ul>
+    <p class="mute">Turn the engine off and leave the key at ON before clearing. Your logs are kept.</p>
+    <div class="row">
+      <button id="btnClearYes" class="stop">Clear codes</button>
+      <button id="btnClearNo">Cancel</button>
+    </div>
+  </div>
+
+  <details style="margin-top:12px" id="relearn">
+    <summary>Reset transmission learning</summary>
+    <div class="howto">
+      <p>On this truck the engine computer also runs the transmission, and it keeps learned shift settings in keep-alive memory. Clearing codes from an OBD app does not reliably wipe that memory. Cutting battery power does.</p>
+      <ol>
+        <li>Engine off, key out. Disconnect the <b>negative</b> battery cable.</li>
+        <li>Turn the headlight switch on to drain leftover power, then wait 20 to 30 minutes.</li>
+        <li>Reconnect the cable. Key to ON for 10 seconds before starting.</li>
+        <li>Idle 5 to 10 minutes with the A/C and accessories off.</li>
+        <li>Drive gently for the first few days with light, steady acceleration through all four gears, so it relearns the shifts.</li>
+      </ol>
+      <p>You will lose radio presets and the idle may hunt briefly while it relearns. It also clears stored codes. If the transmission is going back to the shop under warranty, consider letting them see it first. Your logs already document the slow 2-3 shift either way.</p>
+    </div>
+  </details>
+</div>
+
+<div class="card hide" id="logCard">
+  <div class="seg" id="mode" role="group" aria-label="Logging focus">
+    <button data-mode="drive" class="sel">Fuel &amp; shifting</button><button data-mode="trans">Transmission</button><button data-mode="general">General</button>
+  </div>
+  <p class="mute" id="modeNote" style="margin:6px 0 10px">Fast sampling of RPM, speed, throttle, rail pressure and O2 to catch shift slip and fuel starvation. Allow location when asked so GPS speed can be checked against the truck's.</p>
+  <div class="row">
+    <button id="btnStart" class="primary">Start logging</button>
+    <button id="btnStop" class="stop hide">Stop</button>
+    <button id="btnShare" disabled>Share CSV</button>
+  </div>
+  <div class="mute" id="logstat" style="margin-top:8px">No data yet.</div>
+  <div class="mute" style="margin-top:10px">Mark a moment (goes into the log):</div>
+  <div class="chips" id="chips">
+    <button>Stumble</button><button>Hesitation</button><button>Rough idle</button><button>Noise</button><button>Smell</button><button>Other...</button>
+  </div>
+</div>
+
+<div id="alerts" aria-live="polite"></div>
+<details class="card hide" id="history">
+  <summary id="histSum">Alert history</summary>
+  <ol id="histList"></ol>
+</details>
+<div class="grid" id="tiles"></div>
+
+<details class="card" style="margin-top:12px">
+  <summary>Raw adapter trace</summary>
+  <pre id="raw"></pre>
+</details>
+
+<script>
+// OBD core: ELM327 protocol, PID decoding, VIN/DTC parsing, alerts, CSV.
+// No DOM access here so it can be tested in node.
+const OBD = (() => {
+  const VERSION = '1.4';
+  const C2F = c => c * 9 / 5 + 32;
+  const trimPct = b => (b - 128) * 100 / 128;
+
+  // tier (general mode) and drive tier (fuel & shifting mode):
+  // fast = every cycle, mid = every Nth, slow = every Mth (see CADENCE)
+  const PIDS = [
+    ['0C', 'rpm',             2, ([a, b]) => (256 * a + b) / 4,         'fast', 0, 'fast'],
+    ['0D', 'speed_mph',       1, ([a]) => a * 0.621371,                 'fast', 0, 'fast'],
+    ['11', 'throttle_pct',    1, ([a]) => a * 100 / 255,                'fast', 1, 'fast'],
+    ['04', 'load_pct',        1, ([a]) => a * 100 / 255,                'fast', 1, 'fast'],
+    ['10', 'maf_gs',          2, ([a, b]) => (256 * a + b) / 100,       'fast', 2, 'fast'],
+    ['22', 'fuel_rail_psi',   2, ([a, b]) => (256 * a + b) * 0.079 * 0.145038, 'mid', 1, 'fast'],
+    ['14', 'o2_b1s1_v',       2, ([a]) => a / 200,                      'fast', 3, 'fast'],
+    ['18', 'o2_b2s1_v',       2, ([a]) => a / 200,                      'fast', 3, 'fast'],
+    ['06', 'stft_b1_pct',     1, ([a]) => trimPct(a),                   'fast', 1, 'fast'],
+    ['08', 'stft_b2_pct',     1, ([a]) => trimPct(a),                   'fast', 1, 'fast'],
+    ['0E', 'timing_deg',      1, ([a]) => a / 2 - 64,                   'fast', 1, 'fast'],
+    ['49', 'pedal_d_pct',     1, ([a]) => a * 100 / 255,                'mid',  1, 'fast'],
+    ['0B', 'map_kpa',         1, ([a]) => a,                            'fast', 0, 'mid'],
+    ['44', 'cmd_lambda',      2, ([a, b]) => (256 * a + b) * 2 / 65536,  'mid',  3, 'mid'],
+    ['43', 'abs_load_pct',    2, ([a, b]) => (256 * a + b) * 100 / 255, 'mid',  1, 'mid'],
+    ['4C', 'cmd_throttle_pct',1, ([a]) => a * 100 / 255,                'mid',  1, 'mid'],
+    ['07', 'ltft_b1_pct',     1, ([a]) => trimPct(a),                   'mid',  1, 'mid'],
+    ['09', 'ltft_b2_pct',     1, ([a]) => trimPct(a),                   'mid',  1, 'mid'],
+    ['15', 'o2_b1s2_v',       2, ([a]) => a / 200,                      'mid',  3, 'slow'],
+    ['19', 'o2_b2s2_v',       2, ([a]) => a / 200,                      'mid',  3, 'slow'],
+    ['05', 'coolant_F',       1, ([a]) => C2F(a - 40),                  'slow', 0, 'slow'],
+    ['0F', 'intake_air_F',    1, ([a]) => C2F(a - 40),                  'slow', 0, 'slow'],
+    ['42', 'module_v',        2, ([a, b]) => (256 * a + b) / 1000,      'slow', 2, 'slow'],
+    ['0A', 'fuel_press_psi',  1, ([a]) => a * 3 * 0.145038,             'slow', 1, 'mid'],
+    ['2F', 'fuel_level_pct',  1, ([a]) => a * 100 / 255,                'slow', 1, 'slow'],
+    ['33', 'baro_kpa',        1, ([a]) => a,                            'slow', 0, 'slow'],
+    ['46', 'ambient_F',       1, ([a]) => C2F(a - 40),                  'slow', 0, 'slow'],
+    ['5C', 'oil_temp_F',      1, ([a]) => C2F(a - 40),                  'slow', 0, 'slow'],
+    ['3C', 'cat_b1s1_F',      2, ([a, b]) => C2F((256 * a + b) / 10 - 40), 'slow', 0, 'slow'],
+    ['3D', 'cat_b2s1_F',      2, ([a, b]) => C2F((256 * a + b) / 10 - 40), 'slow', 0, 'slow'],
+    ['1F', 'runtime_s',       2, ([a, b]) => 256 * a + b,               'slow', 0, 'slow'],
+    ['21', 'mi_with_mil',     2, ([a, b]) => (256 * a + b) * 0.621371,  'slow', 0, 'slow'],
+    ['31', 'mi_since_clear',  2, ([a, b]) => (256 * a + b) * 0.621371,  'slow', 0, 'slow'],
+  ].map(([pid, name, n, f, tier, dp, drive]) => ({ pid, name, n, f, tier, dp, drive }));
+  const BY_PID = Object.fromEntries(PIDS.map(d => [parseInt(d.pid, 16), d]));
+  const CADENCE = { general: { mid: 3, slow: 10 }, drive: { mid: 4, slow: 30 }, trans: { mid: 4, slow: 20 } };
+  const TRANS_FAST = new Set(['rpm', 'speed_mph', 'throttle_pct', 'load_pct', 'pedal_d_pct']);
+
+  // Parse a multi-PID mode 01 reply (e.g. 41 0C xx xx 0D xx ...) into {name: value}
+  function parseMulti(resp) {
+    const out = {};
+    for (const b of messages(resp)) {
+      let i = b.indexOf(0x41);
+      if (i < 0) continue;
+      i++;
+      while (i < b.length) {
+        const d = BY_PID[b[i]];
+        if (!d) break;
+        const data = b.slice(i + 1, i + 1 + d.n);
+        if (data.length < d.n) break;
+        const v = d.f(data);
+        if (Number.isFinite(v)) out[d.name] = +v.toFixed(d.dp);
+        i += 1 + d.n;
+      }
+    }
+    return out;
+  }
+
+  // Ford PCM enhanced data (mode 22). These are read-only requests. Decodes are from Ford forum
+  // posts and are provisional until checked against a drive; the raw bytes are always logged too.
+  const FORD_DECODE = {
+    '11B3': { name: 'trans_gear',   f: d => d[0] / 2 },
+    '11B8': { name: 'tcc_slip_rpm', f: d => (d.length > 1 ? 256 * d[0] + d[1] : d[0]) * 0.6103, dp: 0 },
+    '1674': { name: 'tft_F',        f: d => (d.length > 1 ? 256 * d[0] + d[1] : d[0]) / 8, dp: 0 },
+    '1E1C': { name: 'tft2_F',       f: d => { const a = d[0] > 127 ? d[0] - 256 : d[0]; return C2F(((a * 256 + (d[1] || 0)) * 9 / 8 + 320) / 10); }, dp: 0 },
+  };
+  const SCAN_RANGES = [0x16, 0x11, 0x1E, 0x14, 0x13, 0x15]; // high byte of the DID; 256 each
+  function mode22(resp, did) {
+    const hi = parseInt(did.slice(0, 2), 16), lo = parseInt(did.slice(2), 16);
+    for (const b of messages(resp)) {
+      if (b.includes(0x7F) && b[b.indexOf(0x7F) + 1] === 0x22) return null;
+      const i = b.findIndex((x, k) => x === 0x62 && b[k + 1] === hi && b[k + 2] === lo);
+      if (i >= 0) return b.slice(i + 3);
+    }
+    return null;
+  }
+  const hexb = d => d.map(x => x.toString(16).padStart(2, '0').toUpperCase()).join('');
+
+  const FUEL_SYS = { 0: '', 1: 'OL_cold', 2: 'CL', 4: 'OL_load', 8: 'OL_fault', 16: 'CL_fault' };
+  const ERRORS = ['NO DATA', 'UNABLE TO CONNECT', 'CAN ERROR', 'BUS INIT', 'BUS ERROR', 'STOPPED', 'ERROR', '?'];
+
+  // ---------- response parsing ----------
+  const lines = resp => String(resp || '')
+    .replace(/SEARCHING\.\.\./g, '')
+    .split(/[\r\n]+/).map(s => s.trim()).filter(Boolean);
+
+  function bytesFromLine(l) {
+    const s = l.replace(/^[0-9A-F]:/i, '').replace(/\s+/g, '');
+    if (!/^[0-9A-F]+$/i.test(s) || s.length % 2) return null;
+    const out = [];
+    for (let i = 0; i < s.length; i += 2) out.push(parseInt(s.substr(i, 2), 16));
+    return out;
+  }
+
+  // Returns a list of messages (byte arrays). CAN multi-frame ("0:", "1:"...) is joined.
+  function messages(resp) {
+    const ls = lines(resp);
+    const framed = ls.filter(l => /^[0-9A-F]:/i.test(l));
+    if (framed.length) {
+      const joined = [];
+      framed.forEach(l => { const b = bytesFromLine(l); if (b) joined.push(...b); });
+      return [joined];
+    }
+    return ls.map(bytesFromLine).filter(Boolean);
+  }
+
+
+  function mode01(resp, pid) {
+    const p = parseInt(pid, 16);
+    for (const b of messages(resp)) {
+      const i = b.findIndex((x, k) => x === 0x41 && b[k + 1] === p);
+      if (i >= 0) return b.slice(i + 2);
+    }
+    return null;
+  }
+
+  function decodePid(def, resp) {
+    const d = mode01(resp, def.pid);
+    if (!d || d.length < def.n) return null;
+    const v = def.f(d);
+    return Number.isFinite(v) ? +v.toFixed(def.dp) : null;
+  }
+
+  function supportedFrom(resp, base) {
+    const d = mode01(resp, base.toString(16).padStart(2, '0').toUpperCase());
+    const set = [];
+    if (!d || d.length < 4) return set;
+    for (let i = 0; i < 32; i++) if ((d[i >> 3] >> (7 - (i & 7))) & 1) set.push(base + i + 1);
+    return set;
+  }
+
+  // ---------- VIN ----------
+  const VIN_MAP = { A:1,B:2,C:3,D:4,E:5,F:6,G:7,H:8,J:1,K:2,L:3,M:4,N:5,P:7,R:9,S:2,T:3,U:4,V:5,W:6,X:7,Y:8,Z:9 };
+  const VIN_W = [8,7,6,5,4,3,2,10,0,9,8,7,6,5,4,3,2];
+  function vinCheck(vin) {
+    if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return false;
+    let sum = 0;
+    for (let i = 0; i < 17; i++) {
+      const c = vin[i]; sum += (/\d/.test(c) ? +c : VIN_MAP[c]) * VIN_W[i];
+    }
+    const r = sum % 11;
+    return (r === 10 ? 'X' : String(r)) === vin[8];
+  }
+  function parseVIN(resp) {
+    let s = '';
+    for (const b of messages(resp)) for (const x of b) {
+      const ch = String.fromCharCode(x);
+      if (/[A-HJ-NPR-Z0-9]/.test(ch)) s += ch;
+    }
+    if (s.length < 17) return null;
+    const vin = s.slice(-17);
+    const yr = 'ABCDEFGHJKLMNPRSTVWXY123456789';
+    const yi = yr.indexOf(vin[9]);
+    return { vin, checkOk: vinCheck(vin), modelYear: yi < 0 ? null : (yi < 21 ? 1980 + yi : 2001 + yi - 21) };
+  }
+
+  // ---------- DTCs ----------
+  function decodeDTCs(resp, header, isCAN) {
+    const codes = [];
+    for (const b of messages(resp)) {
+      const i = b.indexOf(header);
+      if (i < 0) continue;
+      let d = b.slice(i + 1);
+      if (isCAN) d = d.slice(1); // count byte
+      for (let k = 0; k + 1 < d.length; k += 2) {
+        const A = d[k], B = d[k + 1];
+        if (!A && !B) continue;
+        codes.push('PCBU'[A >> 6] + ((A >> 4) & 3) + (A & 15).toString(16).toUpperCase() + B.toString(16).padStart(2, '0').toUpperCase());
+      }
+    }
+    return [...new Set(codes)];
+  }
+
+  // ---------- ELM327 command layer ----------
+  class Elm {
+    constructor(transport) {
+      this.t = transport; this.buf = ''; this.pending = null; this.q = Promise.resolve();
+      this.raw = []; // short rolling raw trace for debugging
+      transport.onData = s => {
+        this.buf += s;
+        const i = this.buf.indexOf('>');
+        if (i >= 0 && this.pending) {
+          const r = this.buf.slice(0, i); this.buf = this.buf.slice(i + 1);
+          const p = this.pending; this.pending = null; clearTimeout(p.timer); p.resolve(r);
+        }
+      };
+    }
+    cmd(c, timeout = 2500) {
+      const run = () => new Promise((resolve, reject) => {
+        this.buf = '';
+        this.pending = {
+          resolve: r => {
+            const clean = lines(r).filter(l => l.replace(/\s/g, '').toUpperCase() !== c.toUpperCase()).join('\n');
+            this.raw.push(c + ' => ' + clean.replace(/\n/g, ' | ')); if (this.raw.length > 60) this.raw.shift();
+            resolve(clean);
+          },
+          timer: setTimeout(() => { this.pending = null; this.raw.push(c + ' => TIMEOUT'); reject(new Error('timeout: ' + c)); }, timeout),
+        };
+        Promise.resolve(this.t.write(c + '\r')).catch(e => { if (this.pending) { clearTimeout(this.pending.timer); this.pending = null; } reject(e); });
+      });
+      const p = this.q.then(run, run);
+      this.q = p.catch(() => {});
+      return p;
+    }
+  }
+
+  // ---------- Alerts ----------
+  class Alerts {
+    constructor() { this.o2 = { b1: [], b2: [] }; }
+    eval(s, t) {
+      const out = [];
+      const add = (id, level, msg) => out.push({ id, level, msg });
+      const num = k => (typeof s[k] === 'number' ? s[k] : null);
+      const ect = num('coolant_F');
+      if (ect !== null && ect >= 230) add('ect', 'alarm', `Coolant ${ect}°F, overheating`);
+      else if (ect !== null && ect >= 222) add('ect', 'warn', `Coolant running hot, ${ect}°F`);
+      const tot = {};
+      for (const b of [1, 2]) {
+        const raw = num(`stft_b${b}_pct`), lt = num(`ltft_b${b}_pct`);
+        if (raw === null || lt === null) continue;
+        const sh = (this.stft = this.stft || {})[b] = (this.stft[b] || []);
+        sh.push([t, raw]); while (sh.length && t - sh[0][0] > 3) sh.shift();
+        if (sh.length < 4) continue;
+        const st = +(sh.reduce((x, y) => x + y[1], 0) / sh.length).toFixed(1); // 3 s average
+        if (st === null || lt === null) continue;
+        const sum = +(st + lt).toFixed(1); tot[b] = sum;
+        const dir = sum > 0 ? 'lean (adding fuel)' : 'rich (pulling fuel)';
+        if (Math.abs(sum) >= 20) add(`trim${b}`, 'alarm', `Bank ${b} total fuel trim ${sum}%, ${dir}`);
+        else if (Math.abs(sum) >= 12) add(`trim${b}`, 'warn', `Bank ${b} total fuel trim ${sum}%, ${dir}`);
+        else if (Math.abs(lt) >= 10) add(`ltft${b}`, 'warn', `Bank ${b} long term trim ${lt}%`);
+      }
+      if (tot[1] !== undefined && tot[2] !== undefined && Math.abs(tot[1] - tot[2]) >= 10)
+        add('imbal', 'warn', `Bank imbalance: B1 ${tot[1]}% vs B2 ${tot[2]}%`);
+      const v = num('module_v'), rpm = num('rpm');
+      if (v !== null && rpm !== null) {
+        if (rpm > 500 && v < 13.0) add('volt', 'warn', `Charging voltage low, ${v} V while running`);
+        else if (rpm > 500 && v > 15.0) add('volt', 'warn', `Charging voltage high, ${v} V`);
+        else if (rpm < 100 && v < 12.2) add('volt', 'warn', `Battery low, ${v} V engine off`);
+      }
+      for (const b of [1, 2]) {
+        const o = num(`o2_b${b}s1_v`), h = this.o2['b' + b];
+        if (o !== null && s[`fuel_sys_b1`] === 'CL' && rpm !== null && rpm > 900) {
+          h.push([t, o]); while (h.length && t - h[0][0] > 20) h.shift();
+          if (h.length > 8 && t - h[0][0] >= 15) {
+            const vs = h.map(x => x[1]), span = Math.max(...vs) - Math.min(...vs);
+            if (span < 0.3) add(`o2${b}`, 'warn', `Bank ${b} upstream O2 not switching (${Math.min(...vs).toFixed(2)} to ${Math.max(...vs).toFixed(2)} V)`);
+          }
+        } else h.length = 0;
+      }
+      // --- fuel delivery and shifting ---
+      const mph = num('speed_mph'), thr = num('throttle_pct'), load = num('load_pct');
+      if (rpm !== null && mph !== null && thr !== null) {
+        const h = this.hist = this.hist || [];
+        h.push([t, rpm, mph, thr]); while (h.length && t - h[0][0] > 1.5) h.shift();
+        const a0 = h.reduce((m, x) => (x[1] < m[1] ? x : m), h[0]); // lowest RPM in the last 1.5 s
+        if (h.length >= 3 && t - a0[0] >= 0.3 && mph > 8 && thr > 3 &&
+            rpm - a0[1] >= 350 && mph - a0[2] <= 1 && Math.abs(thr - a0[3]) <= 8)
+          add('flare', 'warn', `RPM jumped ${Math.round(rpm - a0[1])} with no speed gain at ${Math.round(mph)} mph (possible slip or flare)`);
+      }
+      const o1 = num('o2_b1s1_v'), o2 = num('o2_b2s1_v');
+      if (o1 !== null && o2 !== null && ((load !== null && load >= 85) || (thr !== null && thr >= 60))) {
+        this.leanN = (o1 < 0.55 && o2 < 0.55) ? (this.leanN || 0) + 1 : 0;
+        if (this.leanN >= 3) add('wotlean', 'alarm', `Lean under heavy load (O2 ${o1} / ${o2} V), fuel delivery suspect`);
+      } else this.leanN = 0;
+      const frp = num('fuel_rail_psi');
+      if (frp !== null && rpm !== null && rpm > 500) {
+        const fh = this.frp = this.frp || [];
+        fh.push([t, frp]); while (fh.length && t - fh[0][0] > 60) fh.shift();
+        if (fh.length >= 10) {
+          const sorted = fh.map(x => x[1]).sort((x, y) => x - y), med = sorted[sorted.length >> 1];
+          if (frp < 0.8 * med && load !== null && load > 50)
+            add('frp', 'warn', `Fuel rail pressure dropped to ${frp} psi (recent normal ${med.toFixed(1)}) under load`);
+        }
+      }
+      for (const b of [1, 2]) {
+        const st = num(`stft_b${b}_pct`);
+        if (st !== null && st >= 15 && load !== null && load >= 60 && s.fuel_sys_b1 === 'CL')
+          add(`loadlean${b}`, 'warn', `Bank ${b} adding ${st}% fuel under load`);
+      }
+      if (s.mil === 1) add('mil', 'warn', `Check engine light is on (${s.dtc_count ?? '?'} code${s.dtc_count === 1 ? '' : 's'})`);
+      return out;
+    }
+  }
+
+  // ---------- Session ----------
+  class Session {
+    constructor(elm, hooks = {}) {
+      this.elm = elm; this.hooks = hooks; this.meta = {}; this.rows = []; this.latest = {};
+      this.alerts = new Alerts(); this.running = false; this.cycle = 0; this.errors = 0; this.pendingNote = '';
+      this.activeAlerts = new Map();
+    }
+    log(m) { (this.hooks.onStatus || (() => {}))(m); }
+
+    async init() {
+      const e = this.elm, m = this.meta;
+      this.log('Resetting adapter');
+      try { await e.cmd('ATZ', 6000); } catch { await e.cmd('ATZ', 6000); }
+      for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH0', 'ATAT1', 'ATSP0']) await e.cmd(c, 3000).catch(() => {});
+      m.elm = (await e.cmd('ATI').catch(() => '')).trim();
+      this.log('Finding the truck\'s protocol (can take 10s)');
+      const r0 = await e.cmd('0100', 20000);
+      if (!mode01(r0, '00')) throw new Error('No response from the truck. Is the key on? (' + r0.replace(/\n/g, ' ') + ')');
+      m.protocolNum = (await e.cmd('ATDPN').catch(() => '')).trim().replace(/^A/, '');
+      m.protocol = (await e.cmd('ATDP').catch(() => '')).trim();
+      m.isCAN = /^[6-9]$/.test(m.protocolNum);
+      let sup = supportedFrom(r0, 0x00);
+      if (sup.includes(0x20)) sup = sup.concat(supportedFrom(await e.cmd('0120').catch(() => ''), 0x20));
+      if (sup.includes(0x40)) sup = sup.concat(supportedFrom(await e.cmd('0140').catch(() => ''), 0x40));
+      m.supported = sup;
+      const has = p => sup.includes(parseInt(p, 16));
+      this.pids = PIDS.filter(d => has(d.pid));
+      this.extra = { fuelSys: has('03'), status: has('01') };
+      // Can the ECU answer several PIDs in one request? (CAN only) Saves a lot of time per sample.
+      m.multi = false;
+      if (m.isCAN && has('0C') && has('0D') && has('11')) {
+        const r = parseMulti(await e.cmd('010C0D').catch(() => ''));
+        const r2 = parseMulti(await e.cmd('0111' + (has('04') ? '04' : '')).catch(() => ''));
+        m.multi = r.rpm !== undefined && r.speed_mph !== undefined && r2.throttle_pct !== undefined;
+      }
+      // Address the engine computer directly (needed for Ford mode 22). Falls back to broadcast if it fails.
+      m.header = '7DF';
+      if (m.isCAN) {
+        await e.cmd('ATSH7E0').catch(() => {});
+        if (mode01(await e.cmd('0100').catch(() => ''), '00')) m.header = '7E0';
+        else await e.cmd('ATSH7DF').catch(() => {});
+      }
+      this.fordDids = [];
+      this.log('Reading VIN');
+      try {
+        const vr = await e.cmd('0902', 8000);
+        m.vinRaw = vr.replace(/\n/g, ' | ');
+        m.vin = parseVIN(vr);
+      } catch { m.vin = null; }
+      await this.readCodes('start');
+      this.log('Ready');
+      return m;
+    }
+
+    async readCodes(when) {
+      const e = this.elm, m = this.meta;
+      m['dtc_stored_' + when] = decodeDTCs(await e.cmd('03', 5000).catch(() => ''), 0x43, m.isCAN);
+      m['dtc_pending_' + when] = decodeDTCs(await e.cmd('07', 5000).catch(() => ''), 0x47, m.isCAN);
+      const st = mode01(await e.cmd('0101').catch(() => ''), '01');
+      if (st) { this.latest.mil = st[0] >> 7; this.latest.dtc_count = st[0] & 0x7f; m['mil_' + when] = this.latest.mil; }
+    }
+
+    // Ask the PCM for each Ford data ID in the scan ranges and keep the ones it answers.
+    async scanFord(onProgress, shouldStop) {
+      if (!this.meta.isCAN || this.meta.header !== '7E0') throw new Error('This truck/adapter combination does not allow direct requests to the engine computer.');
+      const found = [], total = SCAN_RANGES.length * 256; let done = 0;
+      for (const hi of SCAN_RANGES) for (let lo = 0; lo < 256; lo++) {
+        if (shouldStop && shouldStop()) { this.fordDids = found; return found; }
+        const did = hexb([hi, lo]);
+        const d = mode22(await this.elm.cmd('22' + did, 1500).catch(() => ''), did);
+        if (d && d.length) found.push({ did, n: d.length, sample: hexb(d) });
+        done++; if (onProgress && done % 8 === 0) onProgress(done, total, found.length);
+      }
+      this.fordDids = found;
+      return found;
+    }
+
+    async clearCodes() {
+      const r = await this.elm.cmd('04', 8000);
+      const ok = messages(r).some(b => b.includes(0x44));
+      this.meta.cleared_at = new Date().toISOString();
+      await this.readCodes('after_clear');
+      return { ok, raw: r.replace(/\n/g, ' ') };
+    }
+
+    fordCols() {
+      const ds = this.fordDids || [];
+      return [...ds.filter(x => FORD_DECODE[x.did]).map(x => FORD_DECODE[x.did].name), ...ds.map(x => 'd' + x.did)];
+    }
+
+    async pollFord(row, n) {
+      const ds = this.fordDids || [];
+      if (!ds.length || this.meta.header !== '7E0') return;
+      const pri = ds.filter(x => FORD_DECODE[x.did]);
+      const rest = ds.filter(x => !FORD_DECODE[x.did]);
+      const per = this.mode === 'trans' ? 4 : 1;
+      const pick = [...(this.mode === 'trans' || n % 4 === 0 ? pri : [])];
+      for (let k = 0; k < per && rest.length; k++) pick.push(rest[(this.fordIdx = ((this.fordIdx || 0) + 1)) % rest.length]);
+      for (const x of pick) {
+        if (!this.running) return;
+        const d = mode22(await this.elm.cmd('22' + x.did, 1500).catch(() => ''), x.did);
+        if (!d || !d.length) { this.errors++; continue; }
+        row['d' + x.did] = hexb(d);
+        const dec = FORD_DECODE[x.did];
+        if (dec) { const v = dec.f(d); if (Number.isFinite(v)) { row[dec.name] = +v.toFixed(dec.dp ?? 1); this.latest[dec.name] = row[dec.name]; } }
+      }
+    }
+
+    columns() {
+      return ['time_iso', 't_s', ...this.pids.map(d => d.name), 'rpm_per_mph', ...(this.externalCols || []),
+        ...(this.extra.fuelSys ? ['fuel_sys_b1', 'fuel_sys_b2'] : []),
+        ...(this.extra.status ? ['mil', 'dtc_count'] : []), ...this.fordCols(), 'alerts', 'note'];
+    }
+
+    async start() {
+      this.running = true; this.t0 = Date.now(); this.meta.started = new Date(this.t0).toISOString();
+      this.mode = this.mode || 'drive'; this.meta.mode = this.mode;
+      const cad = CADENCE[this.mode] || CADENCE.general;
+      const tierOf = d => this.mode === 'drive' ? d.drive : this.mode === 'trans' ? (TRANS_FAST.has(d.name) ? 'fast' : 'slow') : d.tier;
+      while (this.running) {
+        const n = this.cycle++, row = {};
+        const due = tier => tier === 'fast' || (tier === 'mid' && n % cad.mid === 0) || (tier === 'slow' && n % cad.slow === 0);
+        row.time_iso = new Date().toISOString();
+        row.t_s = +((Date.now() - this.t0) / 1000).toFixed(2);
+        const todo = this.pids.filter(d => due(tierOf(d)));
+        const groups = [];
+        for (const d of todo) {
+          const g = groups[groups.length - 1];
+          const bytes = g ? 1 + g.reduce((a, x) => a + 1 + x.n, 0) : 0;
+          if (this.meta.multi && g && g.length < 6 && bytes + 1 + d.n <= 7) g.push(d); else groups.push([d]);
+        }
+        for (const group of groups) {
+            const size = group.length;
+          try {
+            const resp = await this.elm.cmd('01' + group.map(d => d.pid).join(''), 2500);
+            const vals = size > 1 ? parseMulti(resp) : (() => { const v = decodePid(group[0], resp); return v === null ? {} : { [group[0].name]: v }; })();
+            for (const d of group) {
+              if (vals[d.name] !== undefined) { row[d.name] = vals[d.name]; this.latest[d.name] = vals[d.name]; } else this.errors++;
+            }
+          } catch (err) { this.errors += group.length; if (this.hooks.onError && this.errors % 20 === 1) this.hooks.onError(err); }
+        }
+        if (this.running) await this.pollFord(row, n);
+        if (this.external) for (const k of this.externalCols || []) if (this.external[k] !== undefined) row[k] = this.external[k];
+        if (row.rpm !== undefined && row.speed_mph > 3) row.rpm_per_mph = +(row.rpm / row.speed_mph).toFixed(1);
+        if (this.running && this.extra.fuelSys && n % cad.mid === 0) {
+          const d = mode01(await this.elm.cmd('0103').catch(() => ''), '03');
+          if (d) { row.fuel_sys_b1 = this.latest.fuel_sys_b1 = FUEL_SYS[d[0]] ?? d[0]; row.fuel_sys_b2 = this.latest.fuel_sys_b2 = FUEL_SYS[d[1]] ?? (d[1] ?? ''); }
+        }
+        if (this.running && this.extra.status && n % (cad.slow * 3) === 0) {
+          const d = mode01(await this.elm.cmd('0101').catch(() => ''), '01');
+          if (d) { row.mil = this.latest.mil = d[0] >> 7; row.dtc_count = this.latest.dtc_count = d[0] & 0x7f; }
+        }
+        const al = this.alerts.eval(this.latest, row.t_s);
+        // Notify only when an alert first appears, or reaches alarm level, at most once per 60 s per id+level
+        this.notified = this.notified || new Map();
+        const fresh = al.filter(a => {
+          const k = a.id + ':' + a.level, last = this.notified.get(k);
+          const isNew = !this.activeAlerts.has(a.id) || a.level === 'alarm';
+          if (isNew && (last === undefined || row.t_s - last > 60)) { this.notified.set(k, row.t_s); return true; }
+          return false;
+        });
+        this.activeAlerts = new Map(al.map(a => [a.id, a]));
+        row.alerts = al.map(a => a.id).join(' ');
+        if (this.pendingNote) { row.note = this.pendingNote; this.pendingNote = ''; }
+        this.rows.push(row);
+        (this.hooks.onRow || (() => {}))(row, this.latest, al, fresh);
+        if (this.hooks.yield) await this.hooks.yield();
+      }
+    }
+
+    async stop() {
+      this.running = false;
+      await this.elm.q; // let the in-flight poll finish
+      try { await this.readCodes('end'); } catch {}
+      this.meta.ended = new Date().toISOString();
+    }
+
+    note(text) { this.pendingNote = (this.pendingNote ? this.pendingNote + '; ' : '') + text; }
+
+    csv(vehicle) {
+      const m = this.meta, cols = this.columns();
+      const esc = v => (v === undefined || v === null) ? '' : (/[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v));
+      const sup = (m.supported || []).map(x => x.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+      const head = [
+        `# obd_logger v${VERSION}`,
+        `# vehicle: ${vehicle}`,
+        `# vin: ${m.vin ? m.vin.vin + (m.vin.checkOk ? ' (check digit OK)' : ' (CHECK DIGIT FAILED, may be misread)') + (m.vin.modelYear ? ' model_year=' + m.vin.modelYear : '') : 'not reported'}`,
+        `# vin_raw: ${m.vinRaw || ''}`,
+        `# adapter: ${m.elm || ''}`,
+        `# protocol: ${m.protocol || ''} (ATDPN ${m.protocolNum || ''})`,
+        `# mode: ${m.mode === 'drive' ? 'fuel_and_shifting (fast: rpm speed throttle load maf rail_pressure upstream_o2 stft timing pedal)' : m.mode === 'trans' ? 'transmission (fast: rpm speed throttle load pedal + Ford DIDs; dXXXX columns are raw hex, decoded names are provisional)' : 'general'}  multi_pid: ${m.multi ? 'yes' : 'no'}`,
+        `# supported_mode01_pids: ${sup}`,
+        `# header: ${m.header || ''}  ford_dids: ${(this.fordDids || []).map(x => x.did + ':' + x.n).join(' ') || 'none (not scanned)'}`,
+        ...(m.cleared_at ? [`# codes_cleared_at: ${m.cleared_at}`] : []),
+        `# started: ${m.started || ''}`,
+        `# ended: ${m.ended || ''}`,
+        `# mil_start: ${m.mil_start ?? ''}  mil_end: ${m.mil_end ?? ''}`,
+        `# dtc_stored_start: ${(m.dtc_stored_start || []).join(' ') || 'none'}`,
+        `# dtc_pending_start: ${(m.dtc_pending_start || []).join(' ') || 'none'}`,
+        `# dtc_stored_end: ${(m.dtc_stored_end || []).join(' ') || (m.ended ? 'none' : '')}`,
+        `# dtc_pending_end: ${(m.dtc_pending_end || []).join(' ') || (m.ended ? 'none' : '')}`,
+        `# read_errors: ${this.errors}`,
+        `# notes: blank cell = not sampled that cycle (see mode line for which PIDs are fast; mid and slow are sampled less often). Units in column names. Trims: + = adding fuel (lean), - = pulling fuel (rich). fuel_sys CL = closed loop.`,
+      ];
+      return head.join('\n') + '\n' + cols.join(',') + '\n' + this.rows.map(r => cols.map(c => esc(r[c])).join(',')).join('\n') + '\n';
+    }
+  }
+
+  // ---------- Simulated truck for demo/testing ----------
+  class FakeTransport {
+    constructor() {
+      this.t = 0;
+      const base = '1FTPW14V07FA12345';
+      const vin = base.split('');
+      for (const d of '0123456789X') { vin[8] = d; if (vinCheck(vin.join(''))) break; }
+      this.vin = vin.join('');
+      this.sup = [0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x14, 0x15, 0x18, 0x19, 0x1C, 0x1F, 0x20, 0x21, 0x22, 0x2F, 0x31, 0x33, 0x3C, 0x3D, 0x40, 0x42, 0x43, 0x44, 0x46, 0x49, 0x4C];
+    }
+    mask(base) {
+      const b = [0, 0, 0, 0];
+      this.sup.filter(p => p > base && p <= base + 32).forEach(p => { const i = p - base - 1; b[i >> 3] |= 1 << (7 - (i & 7)); });
+      return b.map(x => x.toString(16).padStart(2, '0').toUpperCase()).join('');
+    }
+    reply(c) {
+      const h = x => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, '0').toUpperCase();
+      const h2 = x => h(Math.floor(x / 256)) + h(x % 256);
+      if (c.startsWith('01') && c.length > 4) this.t += 0.03;
+      const tt = (this.t += 0.03), drive = Math.sin(tt / 9) > 0, wob = Math.sin(tt * 7);
+      // every ~12 s: a hard pull where rail pressure sags and the mixture goes lean, then a flare
+      const ph = tt % 12, pull = drive && ph > 6 && ph < 8, flare = drive && ph >= 8 && ph < 8.8;
+      const rpm = pull ? 3200 : flare ? 2200 + (ph - 8) * 1500 : drive ? 1900 + 300 * Math.sin(tt) : 650 + 20 * wob;
+      if (c === 'ATZ' || c === 'ATI') return 'ELM327 v1.5 (demo)';
+      if (c === 'ATDPN') return 'A6';
+      if (c === 'ATDP') return 'AUTO, ISO 15765-4 (CAN 11/500)';
+      if (c.startsWith('AT')) return 'OK';
+      if (c === '04') return '44';
+      if (c.startsWith('22') && c.length === 6) {
+        const did = c.slice(2), tt = this.t, drive = Math.sin(tt / 9) > 0;
+        const gear = drive ? (Math.sin(tt) > 0.3 ? 3 : 2) : 1;
+        const d = { '11B3': [gear * 2], '11B8': [0, Math.round((drive ? 120 : 600) / 0.6103) & 255], '1674': [(160 * 8) >> 8, (160 * 8) & 255],
+                    '1612': [0x2A], '1E04': [0x01, 0x90] }[did];
+        return d ? '62' + did + d.map(x => x.toString(16).padStart(2, '0').toUpperCase()).join('') : '7F2231';
+      }
+      if (c === '0902') {
+        const hex = this.vin.split('').map(ch => h(ch.charCodeAt(0))).join('');
+        return '014\r0:490201' + hex.slice(0, 6) + '\r1:' + hex.slice(6, 20) + '\r2:' + hex.slice(20);
+      }
+      if (c === '03') return '43010171';
+      if (c === '07') return '4300'.replace('43', '47');
+      const map = {
+        '00': this.mask(0), '20': this.mask(0x20), '40': this.mask(0x40),
+        '01': '81076500', '03': '0200',
+        '04': h(drive ? 90 + 30 * wob : 50), '05': h(40 + Math.min(92, 20 + tt * 3)), '06': h(128 + 12 + 6 * wob), '07': h(128 + 13),
+        '08': h(128 + 2 * wob), '09': h(128 + 1), '0B': h(drive ? 60 : 32), '0C': h2(Math.round(rpm * 4)), '0D': h(drive ? 60 + 15 * Math.sin(tt / 3) : 0),
+        '0E': h((drive ? 24 : 14) * 2 + 128), '0F': h(40 + 30), '10': h2(Math.round((drive ? 15 : 4) * 100)), '11': h(drive ? 40 : 18),
+        '14': h(80 + 70 * Math.sin(tt * 5)) + 'FF', '15': h(130) + 'FF', '18': h(90 + 75 * Math.sin(tt * 6)) + 'FF', '19': h(135) + 'FF',
+        '1F': h2(Math.round(tt * 10)), '2F': h(140), '33': h(101), '3C': h2((650 + 40) * 10), '3E': h2((640 + 40) * 10),
+        '42': h2(14150 + Math.round(50 * wob)), '46': h(40 + 24), '49': h(drive ? 60 : 30),
+      };
+      Object.assign(map, {
+        '04': h(pull ? 245 : drive ? 90 + 30 * wob : 50), '11': h(pull ? 200 : drive ? 40 : 18), '0D': h(drive ? (flare ? 80 : 60 + 15 * Math.sin(tt / 3)) : 0),
+        '14': pull ? h(70) + 'FF' : map['14'], '18': pull ? h(80) + 'FF' : map['18'],
+        '22': h2(Math.round((pull ? 32 : 45 + wob) / 0.145038 / 0.079)), '44': h2(Math.round((pull ? 0.85 : 1) * 32768)),
+        '43': h2(pull ? 230 : 70), '4C': h(pull ? 85 : 20), '3D': h2((630 + 40) * 10), '21': h2(140), '31': h2(800),
+      });
+      const pids = c.slice(2).match(/../g) || [];
+      if (!c.startsWith('01') || !pids.length) return 'NO DATA';
+      const parts = pids.filter(p => map[p] !== undefined).map(p => (pids.length > 1 ? p : p) + map[p]);
+      if (!parts.length) return 'NO DATA';
+      const hex = '41' + parts.join('');
+      if (this.firstFrameOnly && hex.length > 14) return (hex.length / 2).toString(16).toUpperCase().padStart(3, '0') + '\r0:' + hex.slice(0, 12);
+      return hex;
+    }
+    write(s) {
+      const c = s.trim().toUpperCase();
+      setTimeout(() => this.onData && this.onData(this.reply(c) + '\r\r>'), 3);
+    }
+  }
+
+  return { VERSION, PIDS, mode22, FORD_DECODE, parseMulti, Elm, Session, Alerts, FakeTransport, parseVIN, vinCheck, decodeDTCs, decodePid, mode01, supportedFrom, messages };
+})();
+if (typeof module !== 'undefined') module.exports = OBD;
+
+</script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const VEHICLE = '2007 Ford F-150';
+  const SERVICES = [0xfff0, 0xffe0, 0x18f0, 0xffb0, 0xae30, 'e7810a71-73ae-499d-8c15-faa9aef0c3f2'];
+  const LABELS = {
+    rpm:['RPM',''], speed_mph:['Speed','mph'], load_pct:['Engine load','%'], throttle_pct:['Throttle','%'], maf_gs:['MAF','g/s'],
+    map_kpa:['MAP','kPa'], timing_deg:['Timing','°'], stft_b1_pct:['STFT B1','%'], stft_b2_pct:['STFT B2','%'],
+    ltft_b1_pct:['LTFT B1','%'], ltft_b2_pct:['LTFT B2','%'], o2_b1s1_v:['O2 B1S1','V'], o2_b2s1_v:['O2 B2S1','V'],
+    o2_b1s2_v:['O2 B1S2','V'], o2_b2s2_v:['O2 B2S2','V'], pedal_d_pct:['Pedal','%'], coolant_F:['Coolant','°F'],
+    intake_air_F:['Intake air','°F'], module_v:['Voltage','V'], fuel_press_psi:['Fuel press','psi'], fuel_level_pct:['Fuel level','%'],
+    baro_kpa:['Baro','kPa'], ambient_F:['Ambient','°F'], oil_temp_F:['Oil temp','°F'], cat_b1s1_F:['Cat B1','°F'], cat_b2s1_F:['Cat B2','°F'],
+    runtime_s:['Run time','s'], fuel_sys_b1:['Fuel loop',''],
+    fuel_rail_psi:['Fuel rail','psi'], cmd_lambda:['Cmd lambda',''], abs_load_pct:['Abs load','%'], cmd_throttle_pct:['Cmd throttle','%'],
+    rpm_per_mph:['RPM per mph','gear ratio proxy'],
+    trans_gear:['Trans gear*',''], tcc_slip_rpm:['Converter slip*','rpm'], tft_F:['Trans temp*','°F'], tft2_F:['Trans temp B*','°F'], gps_mph:['GPS speed','mph'], mi_with_mil:['Miles with CEL','mi'], mi_since_clear:['Miles since clear','mi'],
+  };
+  const store = {
+    get(k){ try { return localStorage.getItem(k); } catch { return null; } },
+    set(k,v){ try { localStorage.setItem(k,v); return true; } catch { return false; } },
+  };
+
+  const STICKY_S = 20;
+  let shown = new Map(), history = [], histDirty = false;
+  let session = null, transport = null, wakeLock = null, stats = {}, mode = 'drive', gpsWatch = null, lastPaint = 0, lastSave = 0;
+
+  if (!navigator.bluetooth) { $('nobt').classList.remove('hide'); $('btnConnect').disabled = true; }
+  if (store.get('obd_last_csv')) $('recover').classList.remove('hide');
+
+  const setStatus = m => $('status').textContent = m;
+  const pill = (t, cls='') => { $('pill').textContent = t; $('pill').className = 'pill ' + cls; };
+
+  class BleTransport {
+    async connect() {
+      this.dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES });
+      this.dev.addEventListener('gattserverdisconnected', () => this.onDisconnect && this.onDisconnect());
+      setStatus('Connecting to ' + (this.dev.name || 'adapter'));
+      const gatt = await this.dev.gatt.connect();
+      const svcs = await gatt.getPrimaryServices();
+      let notify = null, write = null;
+      for (const s of svcs) {
+        let n = null, w = null;
+        for (const c of await s.getCharacteristics()) {
+          const p = c.properties;
+          if (!n && (p.notify || p.indicate)) n = c;
+          if (!w && (p.write || p.writeWithoutResponse)) w = c;
+        }
+        if (n && w) { notify = n; write = w; break; }
+        notify = notify || n; write = write || w;
+      }
+      if (!notify || !write) throw new Error('Connected, but this adapter has no serial service I recognize. It may be a classic Bluetooth model.');
+      this.w = write;
+      const dec = new TextDecoder();
+      notify.addEventListener('characteristicvaluechanged', e => this.onData && this.onData(dec.decode(e.target.value)));
+      await notify.startNotifications();
+      return this.dev.name || 'OBD adapter';
+    }
+    async write(str) {
+      const b = new TextEncoder().encode(str);
+      for (let i = 0; i < b.length; i += 20) {
+        const chunk = b.slice(i, i + 20);
+        if (this.w.properties.writeWithoutResponse) await this.w.writeValueWithoutResponse(chunk);
+        else await this.w.writeValueWithResponse(chunk);
+      }
+    }
+    disconnect() { try { this.dev.gatt.disconnect(); } catch {} }
+  }
+
+  async function begin(t, label) {
+    transport = t;
+    $('btnConnect').disabled = $('btnDemo').disabled = true;
+    try {
+      const name = t.connect ? await t.connect() : label;
+      const demo = t instanceof OBD.FakeTransport;
+      pill(demo ? 'Demo' : 'Connected', demo ? '' : 'on');
+      $('demoBar').classList.toggle('hide', !demo);
+      $('connectCard').classList.toggle('hide', demo);
+      session = new OBD.Session(new OBD.Elm(t), {
+        onStatus: setStatus,
+        onRow, onError: e => setStatus('Read error: ' + e.message),
+        yield: () => new Promise(r => setTimeout(r, 0)),
+      });
+      t.onDisconnect = () => { pill('Disconnected'); setStatus('Adapter disconnected. Your data is kept, tap Share CSV.'); if (session && session.running) { session.running = false; finishUi(); } };
+      const m = await session.init();
+      showInfo(m, name);
+      try { session.fordDids = JSON.parse(store.get(didKey()) || '[]') || []; } catch { session.fordDids = []; }
+      showFord();
+      buildTiles();
+      $('logCard').classList.remove('hide');
+      setStatus('Connected. Start logging, then drive normally and reproduce the problem if you can.');
+    } catch (e) {
+      setStatus(e.name === 'NotFoundError' ? 'No adapter picked. If the Amtifo never shows in the list, it is probably classic Bluetooth (see notes).' : 'Problem: ' + e.message);
+      pill('Not connected');
+      $('btnConnect').disabled = !navigator.bluetooth; $('btnDemo').disabled = false;
+    }
+    showRaw();
+  }
+
+  function showInfo(m, name) {
+    $('infoCard').classList.remove('hide');
+    if (m.vin) {
+      $('vin').textContent = m.vin.vin;
+      $('vinNote').innerHTML = m.vin.checkOk ? '<span class="ok">Check digit valid</span>' + (m.vin.modelYear ? ' · model year ' + m.vin.modelYear : '')
+        : '<span class="bad">Check digit failed, may be misread. Compare to the dash plate.</span>';
+    } else { $('vin').textContent = 'Not reported'; $('vinNote').textContent = 'This ECU did not answer the VIN request (0902). Read it off the dash plate or door sticker.'; }
+    const st = m.dtc_stored_start || [], pe = m.dtc_pending_start || [];
+    $('codes').innerHTML = (st.length ? '<span class="bad">' + st.join(', ') + '</span>' : '<span class="ok">None stored</span>') + (pe.length ? ' · pending <span class="warnc">' + pe.join(', ') + '</span>' : '') + (m.mil_start ? ' · <span class="bad">CEL on</span>' : '');
+    $('proto').textContent = m.protocol || '?';
+    $('elm').textContent = name + ' · ' + (m.elm || '?');
+    $('pidcount').textContent = session.pids.length + ' live values supported';
+  }
+
+  function buildTiles() {
+    const keys = session.pids.map(d => d.name).concat(session.extra.fuelSys ? ['fuel_sys_b1'] : []);
+    const at = Math.max(0, keys.indexOf('speed_mph') + 1);
+    keys.splice(at, 0, 'rpm_per_mph', ...(navigator.geolocation ? ['gps_mph'] : []));
+    const ford = session.fordCols().filter(k => !k.startsWith('d'));
+    keys.splice(at + 1, 0, ...ford);
+    $('tiles').innerHTML = keys.map(k => `<div class="tile" id="t_${k}"><div class="l">${(LABELS[k]||[k])[0]}</div><div class="v">--</div><div class="r"></div></div>`).join('');
+    stats = {};
+  }
+
+  function onRow(row, latest, alerts, fresh) {
+    if (fresh.length && navigator.vibrate) navigator.vibrate(fresh.some(a => a.level === 'alarm') ? [300,150,300] : 200);
+    const now = Date.now();
+    if (now - lastSave > 15000) { lastSave = now; store.set('obd_last_csv', session.csv(VEHICLE)); }
+    // Keep each alert on screen for 20 s after it was last seen, and log every new one to the history
+    const t = row.t_s;
+    for (const a of alerts) {
+      const k = a.id, cur = shown.get(k);
+      if (!cur) { history.unshift({ t, level: a.level, msg: a.msg }); histDirty = true; }
+      else if (cur.level !== a.level && a.level === 'alarm') { history.unshift({ t, level: a.level, msg: a.msg }); histDirty = true; }
+      shown.set(k, { level: a.level, msg: a.msg, last: t, first: cur ? cur.first : t });
+    }
+    for (const [k, v] of shown) if (t - v.last > STICKY_S) shown.delete(k);
+    if (now - lastPaint < 250 && !fresh.length && !histDirty) return;
+    lastPaint = now;
+    for (const k in row) {
+      const el = $('t_' + k); if (!el) continue;
+      const v = row[k];
+      el.querySelector('.v').textContent = v + (LABELS[k] && LABELS[k][1] && typeof v === 'number' ? '' : '');
+      if (typeof v === 'number') {
+        const s = stats[k] || (stats[k] = { min: v, max: v });
+        s.min = Math.min(s.min, v); s.max = Math.max(s.max, v);
+        el.querySelector('.r').textContent = `${(LABELS[k]||['',''])[1]}  min ${s.min} · max ${s.max}`;
+      }
+    }
+    document.querySelectorAll('.tile.hot').forEach(e => e.classList.remove('hot'));
+    const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+    $('alerts').innerHTML = [...shown.values()].sort((x, y) => (y.level === 'alarm') - (x.level === 'alarm') || y.last - x.last)
+      .map(v => { const live = t - v.last < 1.5; return `<div class="alert ${v.level}${live ? '' : ' stale'}"><span>${v.msg}</span><span class="ago">${live ? 'now' : Math.round(t - v.last) + 's ago'}</span></div>`; }).join('');
+    if (histDirty) {
+      histDirty = false;
+      $('history').classList.remove('hide');
+      $('histSum').textContent = `Alert history (${history.length})`;
+      $('histList').innerHTML = history.slice(0, 200).map(h => `<li><span class="tm">${fmt(h.t)}</span><span class="${h.level}">${h.msg}</span></li>`).join('');
+    }
+    const n = session.rows.length, secs = row.t_s;
+    $('logstat').textContent = `${n} samples · ${Math.floor(secs/60)}m ${Math.round(secs%60)}s · ${(n/Math.max(secs,1)).toFixed(1)} samples/s · ${session.errors} read errors`;
+    showRaw();
+  }
+
+  function showRaw() { if (session) $('raw').textContent = session.elm.raw.join('\n'); }
+
+  async function startLog() {
+    $('btnStart').classList.add('hide'); $('btnStop').classList.remove('hide'); $('btnShare').disabled = true;
+    pill('Logging', 'rec');
+    try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+    session.rows = []; session.cycle = 0; session.errors = 0; session.mode = mode;
+    session.alerts = new OBD.Alerts(); session.activeAlerts = new Map(); session.notified = new Map();
+    shown = new Map(); history = []; $('alerts').innerHTML = ''; $('histList').innerHTML = ''; $('history').classList.add('hide');
+    session.external = {}; session.externalCols = [];
+    if (navigator.geolocation) {
+      session.externalCols = ['gps_mph'];
+      try {
+        gpsWatch = navigator.geolocation.watchPosition(p => {
+          session.external.gps_mph = p.coords.speed == null ? undefined : +(p.coords.speed * 2.23694).toFixed(1);
+        }, () => {}, { enableHighAccuracy: true, maximumAge: 1000 });
+      } catch {}
+    }
+    session.start().catch(e => setStatus('Logging stopped: ' + e.message));
+  }
+
+  async function finishUi() {
+    $('btnStop').classList.add('hide'); $('btnStart').classList.remove('hide'); $('btnStart').textContent = 'Start new log';
+    $('btnShare').disabled = !session.rows.length;
+    try { await wakeLock?.release(); } catch {}
+    if (gpsWatch !== null) { try { navigator.geolocation.clearWatch(gpsWatch); } catch {} gpsWatch = null; }
+    store.set('obd_last_csv', session.csv(VEHICLE));
+  }
+
+  async function stopLog() {
+    $('btnStop').disabled = true; setStatus('Stopping and re-reading codes');
+    await session.stop();
+    $('btnStop').disabled = false;
+    pill(transport instanceof OBD.FakeTransport ? 'Demo' : 'Connected', transport instanceof OBD.FakeTransport ? '' : 'on');
+    const st = session.meta.dtc_stored_end || [];
+    setStatus(`Stopped. ${session.rows.length} samples. Codes now: ${st.length ? st.join(', ') : 'none'}. Tap Share CSV and send it to Claude.`);
+    finishUi();
+  }
+
+  async function shareCsv(text) {
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    const name = `${transport instanceof OBD.FakeTransport ? 'DEMO_' : ''}f150_obd_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.csv`;
+    const file = new File([text], name, { type: 'text/csv' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+
+  $('btnConnect').onclick = () => begin(new BleTransport());
+  $('btnDemo').onclick = () => begin(new OBD.FakeTransport(), 'Demo truck');
+  $('btnExitDemo').onclick = () => { if (session) session.running = false; location.reload(); };
+  $('btnStart').onclick = startLog;
+  $('mode').onclick = e => {
+    const b = e.target.closest('button'); if (!b || (session && session.running)) return;
+    mode = b.dataset.mode;
+    document.querySelectorAll('#mode button').forEach(x => x.classList.toggle('sel', x === b));
+    $('modeNote').textContent = mode === 'drive'
+      ? 'Fast sampling of RPM, speed, throttle, rail pressure and O2 to catch shift slip and fuel starvation. Allow location when asked so GPS speed can be checked against the truck\'s.'
+      : mode === 'trans'
+      ? (session && session.fordDids && session.fordDids.length
+          ? 'RPM, speed and throttle every sample, plus the Ford transmission data found by the scan. Values marked * are best guesses until checked against a drive.'
+          : 'Run "Scan transmission data" first (parked, engine running). Without it this mode only logs RPM, speed and throttle.')
+      : 'Everything the truck reports, about once a second. Good for a general health check.';
+  };
+  $('btnStop').onclick = stopLog;
+
+  const didKey = () => 'obd_ford_dids_' + ((session && session.meta.vin && session.meta.vin.vin) || 'unknown');
+  function showFord() {
+    const ds = (session && session.fordDids) || [];
+    $('fordcount').textContent = !session || session.meta.header !== '7E0' ? 'Not available on this connection'
+      : ds.length ? `${ds.length} values found` + (ds.some(x => OBD.FORD_DECODE[x.did]) ? ' (incl. ' + ds.filter(x => OBD.FORD_DECODE[x.did]).map(x => (LABELS[OBD.FORD_DECODE[x.did].name] || [''])[0].replace('*', '')).join(', ') + ')' : '') : 'Not scanned';
+    $('btnScan').textContent = ds.length ? 'Scan again' : 'Scan transmission data';
+  }
+  let scanning = false, stopScan = false;
+  $('btnScan').onclick = async () => {
+    if (!session || session.running) { setStatus('Stop logging before scanning.'); return; }
+    if (scanning) { stopScan = true; return; }
+    scanning = true; stopScan = false;
+    $('btnScan').textContent = 'Stop scan'; $('btnClear').disabled = $('btnStart').disabled = true;
+    $('scanStat').classList.remove('hide'); $('scanStat').textContent = 'Starting scan. Keep the truck parked with the engine running.';
+    try {
+      const found = await session.scanFord((d, t, f) => { $('scanStat').textContent = `Scanning ${d} of ${t} · found ${f}`; }, () => stopScan);
+      store.set(didKey(), JSON.stringify(found));
+      $('scanStat').textContent = (stopScan ? 'Scan stopped early. ' : 'Scan done. ') + `${found.length} Ford values answered.` + (found.length ? ' Pick the Transmission mode and drive.' : '');
+      buildTiles();
+    } catch (e) { $('scanStat').textContent = 'Scan failed: ' + e.message; }
+    scanning = false; $('btnClear').disabled = $('btnStart').disabled = false; showFord(); showRaw();
+  };
+  $('btnClear').onclick = () => { if (session && !session.running && !scanning) { $('clearBox').classList.remove('hide'); $('btnClearNo').focus(); } else setStatus('Stop logging before clearing codes.'); };
+  $('btnClearNo').onclick = () => $('clearBox').classList.add('hide');
+  $('btnClearYes').onclick = async () => {
+    $('btnClearYes').disabled = true; setStatus('Clearing codes');
+    try {
+      const r = await session.clearCodes();
+      const st = session.meta.dtc_stored_after_clear || [], pe = session.meta.dtc_pending_after_clear || [];
+      setStatus(r.ok ? `Codes cleared. Now reading: ${st.length ? st.join(', ') : 'no stored codes'}${pe.length ? ', pending ' + pe.join(', ') : ''}.` : 'The truck did not confirm the clear (reply: ' + r.raw + '). Try with the engine off and key at ON.');
+      showInfo(Object.assign({}, session.meta, { dtc_stored_start: st, dtc_pending_start: pe, mil_start: session.latest.mil }), $('elm').textContent.split(' · ')[0]);
+    } catch (e) { setStatus('Clear failed: ' + e.message); }
+    $('btnClearYes').disabled = false; $('clearBox').classList.add('hide'); showRaw();
+  };
+  $('btnShare').onclick = () => shareCsv(session.csv(VEHICLE));
+  $('btnRecover').onclick = () => shareCsv(store.get('obd_last_csv') || '');
+  $('chips').onclick = e => {
+    if (e.target.tagName !== 'BUTTON' || !session) return;
+    let t = e.target.textContent;
+    if (t === 'Other...') { t = prompt('What happened?'); if (!t) return; }
+    session.note(t);
+    e.target.style.outline = '2px solid var(--accent)'; setTimeout(() => e.target.style.outline = '', 600);
+    if (!session.running) setStatus('Note saved for the next sample (start logging to record it).');
+  };
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible' && session?.running) { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {} }
+  });
+})();
+</script>
+</body>
+</html>
