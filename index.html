@@ -56,6 +56,20 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;max-height:240px;ov
 .seg{display:flex;background:var(--btn);border-radius:12px;padding:3px;gap:3px}
 .seg button{min-height:40px;padding:8px;border-radius:9px;background:transparent;color:var(--mute);font-weight:600}
 .seg button.sel{background:var(--card);color:var(--text)}
+.tabs{display:flex;gap:4px;margin:0 0 12px;border-bottom:1px solid var(--line)}
+.tabs button{flex:0 0 auto;min-height:40px;padding:8px 16px;border-radius:10px 10px 0 0;background:transparent;color:var(--mute)}
+.tabs button.sel{background:var(--card);color:var(--text);border:1px solid var(--line);border-bottom-color:var(--card);margin-bottom:-1px}
+table.mt{width:100%;border-collapse:collapse;font-size:13px}
+table.mt th{text-align:left;font-weight:600;color:var(--mute);padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+table.mt td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+table.mt tr.mod{cursor:pointer} table.mt tr.mod:hover td,table.mt tr.mod.sel td{background:rgba(74,163,255,.08)}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;letter-spacing:.3px}
+.tag{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--btn);color:var(--mute);white-space:nowrap}
+.tag.ok{background:rgba(62,207,142,.15);color:var(--ok)} .tag.bad{background:rgba(255,93,93,.15);color:var(--alarm)} .tag.warn{background:rgba(245,176,59,.15);color:var(--warn)}
+.byte.d{background:rgba(255,93,93,.22);color:var(--alarm);border-radius:3px}
+.scroll{overflow-x:auto}
+table.mt td.mono.mute{word-break:break-all;max-width:140px}
+h2{font-size:15px;margin:0 0 8px}
 </style>
 </head>
 <body>
@@ -64,11 +78,15 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;max-height:240px;ov
   <span id="pill" class="pill">Not connected</span>
 </header>
 
+<nav class="tabs" id="tabs" role="tablist">
+  <button data-tab="logger" class="sel" role="tab">Logger</button><button data-tab="modules" role="tab">Modules</button>
+</nav>
 <div id="nobt" class="card hide">
   <b>Web Bluetooth isn't available in this browser.</b>
   <p class="mute">Open this page in Chrome on your Android phone, with Bluetooth and Location turned on. Samsung Internet and Firefox don't support it.</p>
 </div>
 
+<section id="logView">
 <div class="card" id="connectCard">
   <div class="row">
     <button id="btnConnect" class="primary">Connect adapter</button>
@@ -155,6 +173,27 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;max-height:240px;ov
 </details>
 <div class="grid" id="tiles"></div>
 
+</section>
+<section id="modView" class="hide">
+  <div class="card">
+    <h2>Modules</h2>
+    <p class="mute" id="modStat" style="margin:0 0 10px">Connect to the truck on the Logger tab, then scan. This only reads; nothing on the truck is changed.</p>
+    <div class="row">
+      <button id="btnModScan" class="primary">Scan modules</button>
+      <button id="btnModReport" disabled>Share report</button>
+      <button id="btnAbLoad">Load factory .ab</button>
+    </div>
+    <input type="file" id="abFile" accept=".ab,.xml,text/xml" class="hide">
+    <p class="mute" id="abStat" style="margin:10px 0 0"></p>
+  </div>
+  <div class="card scroll">
+    <table class="mt" id="modTable">
+      <thead><tr><th>Module</th><th>Status</th><th>Factory</th><th>Compare</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <div class="card scroll hide" id="modDetail"></div>
+</section>
 <details class="card" style="margin-top:12px">
   <summary>Raw adapter trace</summary>
   <pre id="raw"></pre>
@@ -164,7 +203,7 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;max-height:240px;ov
 // OBD core: ELM327 protocol, PID decoding, VIN/DTC parsing, alerts, CSV.
 // No DOM access here so it can be tested in node.
 const OBD = (() => {
-  const VERSION = '1.5';
+  const VERSION = '1.6';
   const C2F = c => c * 9 / 5 + 32;
   const trimPct = b => (b - 128) * 100 / 128;
 
@@ -632,6 +671,51 @@ const OBD = (() => {
       this.meta.ended = new Date().toISOString();
     }
 
+    // ---------- Module scan (read-only: tester present, read data by identifier) ----------
+    async target(addr) {
+      const e = this.elm, rx = (parseInt(addr, 16) + 8).toString(16).toUpperCase();
+      await e.cmd('ATSH' + addr).catch(() => {});
+      const r = await e.cmd('ATCRA' + rx).catch(() => '?');
+      if (/\?/.test(r)) await e.cmd('ATAR').catch(() => {});
+    }
+    async restoreTarget() {
+      const e = this.elm;
+      await e.cmd('ATCRA').catch(() => {}); await e.cmd('ATAR').catch(() => {});
+      await e.cmd('ATSH' + (this.meta.header || '7DF')).catch(() => {});
+    }
+    async probeModule(addr) {
+      await this.target(addr);
+      for (const c of ['3E00', '22F190', '22F188']) {
+        const r = await this.elm.cmd(c, 1200).catch(() => '');
+        const rep = svcReply(r, parseInt(c.slice(0, 2), 16));
+        if (rep) return true;
+      }
+      return false;
+    }
+    async readModule(addr, isPcm) {
+      const e = this.elm, info = [], asbuilt = {}, params = [];
+      await this.target(addr);
+      for (const did of Object.keys(INFO_DIDS)) {
+        const rep = svcReply(await e.cmd('22' + did, 1500).catch(() => ''), 0x22);
+        if (rep && rep.data && rep.data[0] === parseInt(did.slice(0, 2), 16) && rep.data[1] === parseInt(did.slice(2), 16)) {
+          const d = rep.data.slice(2); info.push({ did, label: INFO_DIDS[did], hex: hexb(d), text: ascii(d) });
+        }
+      }
+      let miss = 0;
+      for (let n = 1; n <= 16 && miss < 3; n++) {
+        const did = 'DE' + (n - 1).toString(16).padStart(2, '0').toUpperCase();
+        const rep = svcReply(await e.cmd('22' + did, 1500).catch(() => ''), 0x22);
+        if (rep && rep.data && rep.data[0] === 0xDE) { asbuilt[n] = rep.data.slice(2); miss = 0; }
+        else { miss++; if (rep && rep.neg !== undefined) asbuilt.err = NRC[rep.neg] || ('code ' + rep.neg.toString(16)); }
+      }
+      if (isPcm) for (const p of PCM_PARAMS) {
+        const d = mode22(await e.cmd('22' + p.did, 1500).catch(() => ''), p.did);
+        if (d && d.length >= 2) params.push({ ...p, raw: hexb(d), value: p.f(d) });
+      }
+      await this.restoreTarget();
+      return { info, asbuilt, params };
+    }
+
     note(text) { this.pendingNote = (this.pendingNote ? this.pendingNote + '; ' : '') + text; }
 
     csv(vehicle) {
@@ -663,6 +747,87 @@ const OBD = (() => {
     }
   }
 
+
+  // ---------- Modules (read-only) ----------
+  // Candidate module addresses on the high-speed CAN bus. Replies come from address + 8.
+  // Only modules on the OBD port's high-speed bus can answer; body modules on the medium-speed bus need a switched adapter.
+  const MODULES = [
+    { addr: '7E0', name: 'PCM',   desc: 'Powertrain control (engine and transmission)' },
+    { addr: '7E1', name: 'TCM',   desc: 'Transmission control (if separate)' },
+    { addr: '760', name: 'ABS',   desc: 'Anti-lock brakes' },
+    { addr: '737', name: 'RCM',   desc: 'Restraints (airbags)' },
+    { addr: '720', name: 'IPC',   desc: 'Instrument cluster' },
+    { addr: '726', name: 'SJB',   desc: 'Smart junction box / body' },
+    { addr: '727', name: 'ACM',   desc: 'Audio' },
+    { addr: '733', name: 'HVAC',  desc: 'Climate control' },
+    { addr: '736', name: 'PAM',   desc: 'Parking aid' },
+    { addr: '730', name: 'PSCM',  desc: 'Power steering' },
+    { addr: '765', name: 'OCS',   desc: 'Occupant classification' },
+    { addr: '761', name: '4X4',   desc: 'Four-wheel drive (if fitted)' },
+    { addr: '7A6', name: 'FDIM',  desc: 'Front display' },
+    { addr: '7A7', name: 'FCIM',  desc: 'Front controls' },
+  ];
+  const INFO_DIDS = { F190: 'VIN', F188: 'Strategy / calibration', F111: 'Core assembly', F113: 'Assembly part number', F124: 'Calibration', F125: 'Calibration 2', F110: 'Diagnostic data', F10A: 'ECU config' };
+  // Ford PCM programmable parameters found in mode 22 data (confirmed Nov 29 against Ford's as-built file).
+  const PCM_PARAMS = [
+    { did: '16F0', name: 'Tire revolutions per mile', f: d => 256 * d[0] + d[1], fmt: v => String(v) },
+    { did: '16F1', name: 'Axle ratio', f: d => (256 * d[0] + d[1]) / 1024, fmt: v => v.toFixed(2) },
+  ];
+
+  // Generic reply parser: { data } for a positive reply to service sid, { neg: code } for 7F, null for nothing.
+  function svcReply(resp, sid) {
+    for (const b of messages(resp)) {
+      const n = b.indexOf(0x7F);
+      if (n >= 0 && b[n + 1] === sid) return { neg: b[n + 2] };
+      const i = b.indexOf(sid + 0x40);
+      if (i >= 0) return { data: b.slice(i + 1) };
+    }
+    return null;
+  }
+  const NRC = { 0x10: 'general reject', 0x11: 'service not supported', 0x12: 'not supported', 0x13: 'bad length', 0x22: 'conditions not correct', 0x31: 'out of range', 0x33: 'security locked', 0x78: 'busy' };
+  const ascii = d => d.map(x => (x >= 32 && x < 127 ? String.fromCharCode(x) : '')).join('').trim();
+
+  // ---------- As-built (.ab) files ----------
+  // Ford .ab XML: each line is 6 bytes, 5 data bytes plus a checksum byte.
+  function parseAB(xml) {
+    const out = { vin: (xml.match(/<VIN>([^<]+)<\/VIN>/) || [])[1] || '', groups: {} };
+    const sec = /<(\w+_MODULE)>([\s\S]*?)<\/\1>/g; let m;
+    while ((m = sec.exec(xml))) {
+      const re = /<DATA LABEL="([^"]*)">((?:\s*<CODE>[0-9A-Fa-f]{4}<\/CODE>)+)\s*<\/DATA>/g; let d;
+      while ((d = re.exec(m[2]))) {
+        const label = d[1].trim();
+        const bytes = [...d[2].matchAll(/<CODE>([0-9A-Fa-f]{4})<\/CODE>/g)].map(x => x[1]).join('').match(/../g).map(h => parseInt(h, 16));
+        let key, block = 1, line = 1;
+        const a = label.match(/^([0-9A-F]{3})-(\d+)-(\d+)$/i), p = label.match(/^PCM\s*(\d+)$/i), c = label.match(/^(\w+)-(\d+)$/);
+        if (p) { key = '7E0'; line = +p[1]; }
+        else if (a) { key = a[1].toUpperCase(); block = +a[2]; line = +a[3]; }
+        else if (c) { key = c[1].toUpperCase(); line = +c[2]; }
+        else key = label || m[1];
+        (out.groups[key] = out.groups[key] || { key, section: m[1], lines: [] }).lines.push({ label, block, line, data: bytes.slice(0, -1), ck: bytes[bytes.length - 1] });
+      }
+    }
+    out.errors = [...xml.matchAll(/<ERRORMSG>\s*([^<]*?)\s*<\/ERRORMSG>/g)].map(x => x[1]);
+    return out;
+  }
+  // PCM line checksum: (sum of 5 data bytes + 16 + line number) & 0xFF. Verified on every PCM line of Jake's file.
+  const pcmChecksum = (lineNo, data) => (data.reduce((a, b) => a + b, 0) + 16 + lineNo) & 0xFF;
+  function pcmFromAB(group) {
+    const bytes = [].concat(...group.lines.sort((x, y) => x.line - y.line).map(l => l.data));
+    return { tire: 256 * bytes[4] + bytes[5], axle: (256 * bytes[6] + bytes[7]) / 1024,
+             checksOk: group.lines.every(l => pcmChecksum(l.line, l.data) === l.ck) };
+  }
+  // Compare factory lines with blocks read from the module (block n read via DID DE00 + n - 1).
+  function compareAB(group, blocks) {
+    return group.lines.map(l => {
+      const blk = blocks[l.block];
+      if (!blk) return { ...l, truck: null, status: 'unread' };
+      const truck = blk.slice((l.line - 1) * 5, (l.line - 1) * 5 + 5);
+      if (truck.length < l.data.length) return { ...l, truck, status: 'short' };
+      const diff = l.data.map((x, i) => x !== truck[i]);
+      return { ...l, truck, diff, status: diff.some(Boolean) ? 'differs' : 'match' };
+    });
+  }
+
   // ---------- Simulated truck for demo/testing ----------
   class FakeTransport {
     constructor() {
@@ -686,7 +851,24 @@ const OBD = (() => {
       // every ~12 s: a hard pull where rail pressure sags and the mixture goes lean, then a flare
       const ph = tt % 12, pull = drive && ph > 6 && ph < 8, flare = drive && ph >= 8 && ph < 8.8;
       const rpm = pull ? 3200 : flare ? 2200 + (ph - 8) * 1500 : drive ? 1900 + 300 * Math.sin(tt) : 650 + 20 * wob;
+      if (c.startsWith('ATSH')) { this.hdr = c.slice(4); return 'OK'; }
       if (c === 'ATZ' || c === 'ATI') return 'ELM327 v1.5 (demo)';
+      const hdr = this.hdr || '7DF';
+      if (hdr !== '7E0' && hdr !== '7DF' && !c.startsWith('AT')) {
+        // Demo modules besides the PCM: ABS and RCM answer, everything else stays silent.
+        const mods = { '760': true, '737': true };
+        if (!mods[hdr]) return 'NO DATA';
+        const hx = a => a.map(x => x.toString(16).padStart(2, '0').toUpperCase()).join('');
+        const vinb = [...this.vin].map(ch => ch.charCodeAt(0));
+        if (c === '3E00') return '7E00';
+        if (c === '22F190') return '62F190' + hx(vinb);
+        if (c === '22F188' && hdr === '760') return '62F188' + hx([...'7L34-2C219-AB'].map(ch => ch.charCodeAt(0)));
+        if (c === '22DE00' && hdr === '760') {
+          const ab = [...vinb, 0x20, 0, 0, 0x00, 0x40, 0x00, 0x11, 0x04, 0, 0, 0, 0, 0];
+          return '62DE00' + hx(ab);
+        }
+        return '7F' + c.slice(0, 2) + '31';
+      }
       if (c === 'ATDPN') return 'A6';
       if (c === 'ATDP') return 'AUTO, ISO 15765-4 (CAN 11/500)';
       if (c.startsWith('AT')) return 'OK';
@@ -695,7 +877,7 @@ const OBD = (() => {
         const did = c.slice(2), tt = this.t, drive = Math.sin(tt / 9) > 0;
         const gear = drive ? (Math.sin(tt) > 0.3 ? 3 : 2) : 1;
         const d = { '11B3': [gear * 2], '11B8': [(Math.round((drive ? 30 : 620) * 4) >> 8), Math.round((drive ? 30 : 620) * 4) & 255], '1674': [(160 * 8) >> 8, (160 * 8) & 255],
-                    '1612': [0x2A], '1E04': [0x01, 0x90] }[did];
+                    '1612': [0x2A], '1E04': [0x01, 0x90], '16F0': [0x02, 0xB6], '16F1': [0x0E, 0x33] }[did];
         return d ? '62' + did + d.map(x => x.toString(16).padStart(2, '0').toUpperCase()).join('') : '7F2231';
       }
       if (c === '0902') {
@@ -734,7 +916,7 @@ const OBD = (() => {
     }
   }
 
-  return { VERSION, PIDS, mode22, FORD_DECODE, parseMulti, Elm, Session, Alerts, FakeTransport, parseVIN, vinCheck, decodeDTCs, decodePid, mode01, supportedFrom, messages };
+  return { VERSION, MODULES, INFO_DIDS, PCM_PARAMS, svcReply, parseAB, pcmChecksum, pcmFromAB, compareAB, PIDS, mode22, FORD_DECODE, parseMulti, Elm, Session, Alerts, FakeTransport, parseVIN, vinCheck, decodeDTCs, decodePid, mode01, supportedFrom, messages };
 })();
 if (typeof module !== 'undefined') module.exports = OBD;
 
@@ -940,6 +1122,16 @@ if (typeof module !== 'undefined') module.exports = OBD;
     finishUi();
   }
 
+  async function shareFile(text, kind, type, ext) {
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    const name = `${transport instanceof OBD.FakeTransport ? 'DEMO_' : ''}f150_${kind}_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.${ext}`;
+    const file = new File([text], name, { type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
   async function shareCsv(text) {
     const d = new Date(), p = n => String(n).padStart(2, '0');
     const name = `${transport instanceof OBD.FakeTransport ? 'DEMO_' : ''}f150_obd_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.csv`;
@@ -1013,6 +1205,139 @@ if (typeof module !== 'undefined') module.exports = OBD;
     e.target.style.outline = '2px solid var(--accent)'; setTimeout(() => e.target.style.outline = '', 600);
     if (!session.running) setStatus('Note saved for the next sample (start logging to record it).');
   };
+
+  // ---------- Modules tab ----------
+  const FACTORY_AB = "<AS_BUILT_DATA><VEHICLE><VIN>1FTPX02577KA55434</VIN><VEHICLE_DATA><DATA LABEL=\"\"><CODE>2FDB</CODE><CODE>FFFF</CODE><CODE>FF07</CODE></DATA></VEHICLE_DATA><PCM_MODULE><DATA LABEL=\"PCM 1\"><CODE>FFFF</CODE><CODE>FFFF</CODE><CODE>020F</CODE></DATA><DATA LABEL=\"PCM 2\"><CODE>B60E</CODE><CODE>33FF</CODE><CODE>FE06</CODE></DATA><DATA LABEL=\"PCM 3\"><CODE>FFFF</CODE><CODE>0FFF</CODE><CODE>1F3E</CODE></DATA><DATA LABEL=\"PCM 4\"><CODE>FFFF</CODE><CODE>FFFF</CODE><CODE>FF0F</CODE></DATA><DATA LABEL=\"PCM 5\"><CODE>FFFF</CODE><CODE>FFFF</CODE><CODE>FF10</CODE></DATA><DATA LABEL=\"PCM 6\"><CODE>FFFF</CODE><CODE>FFFF</CODE><CODE>FF11</CODE></DATA><DATA LABEL=\"PCM 7\"><CODE>FFFF</CODE><CODE>FFFF</CODE><CODE>FF12</CODE></DATA><DATA LABEL=\"PCM 8\"><CODE>FFFF</CODE><CODE>FFFF</CODE><CODE>FF13</CODE></DATA><DATA LABEL=\"PCM 9\"><CODE>FFFF</CODE><CODE>FFFF</CODE><CODE>FF14</CODE></DATA></PCM_MODULE><BCE_MODULE><DATA LABEL=\"C1-01 \"><CODE>AAAA</CODE><CODE>0000</CODE><CODE>0016</CODE></DATA><DATA LABEL=\"C1-02 \"><CODE>6010</CODE><CODE>0000</CODE><CODE>0033</CODE></DATA><DATA LABEL=\"C1-03 \"><CODE>2080</CODE><CODE>8000</CODE><CODE>00E4</CODE></DATA><DATA LABEL=\"C1-04 \"><CODE>20B5</CODE><CODE>B412</CODE><CODE>0060</CODE></DATA><DATA LABEL=\"C1-05 \"><CODE>20B4</CODE><CODE>C7EC</CODE><CODE>004D</CODE></DATA><DATA LABEL=\"C1-06 \"><CODE>20B5</CODE><CODE>B3FE</CODE><CODE>004D</CODE></DATA><DATA LABEL=\"C1-07 \"><CODE>20B2</CODE><CODE>3579</CODE><CODE>0048</CODE></DATA><DATA LABEL=\"C1-08 \"><CODE>2323</CODE><CODE>0000</CODE><CODE>000F</CODE></DATA><DATA LABEL=\"C1-09 \"><CODE>0C05</CODE><CODE>0404</CODE><CODE>00E3</CODE></DATA><DATA LABEL=\"C1-10 \"><CODE>3000</CODE><CODE>0000</CODE><CODE>0001</CODE></DATA><DATA LABEL=\"720-01-01\"><CODE>A6F2</CODE><CODE>0000</CODE><CODE>00C1</CODE></DATA><DATA LABEL=\"760-01-01\"><CODE>3146</CODE><CODE>5450</CODE><CODE>58DC</CODE></DATA><DATA LABEL=\"760-01-02\"><CODE>3032</CODE><CODE>3537</CODE><CODE>376F</CODE></DATA><DATA LABEL=\"760-01-03\"><CODE>4B41</CODE><CODE>3535</CODE><CODE>3495</CODE></DATA><DATA LABEL=\"760-01-04\"><CODE>3334</CODE><CODE>2000</CODE><CODE>00F3</CODE></DATA><DATA LABEL=\"760-01-05\"><CODE>0040</CODE><CODE>0011</CODE><CODE>04C2</CODE></DATA><DATA LABEL=\"760-01-06\"><CODE>0000</CODE><CODE>0000</CODE><CODE>0472</CODE></DATA></BCE_MODULE><ERROR><ERRORCODE> 614</ERRORCODE><ERRORMSG>  CCC DATA NOT FOUND</ERRORMSG></ERROR><ERROR><ERRORCODE> 615</ERRORCODE><ERRORMSG>  SPDJB DATA NOT FOUND</ERRORMSG></ERROR><MISC_DATA><TEARTAG>FVZ2</TEARTAG></MISC_DATA></VEHICLE></AS_BUILT_DATA>";
+  let factory = null, modState = {}, modSel = null, modBusy = false;
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const hx = a => (a || []).map(x => x.toString(16).padStart(2, '0').toUpperCase());
+  function loadFactory(xml, src) {
+    try {
+      factory = OBD.parseAB(xml); factory.src = src;
+      const keys = Object.keys(factory.groups);
+      $('abStat').textContent = `Factory as-built: ${src}, VIN ${factory.vin || '?'}, ${keys.length} blocks (${keys.join(', ')}).` +
+        (factory.errors.length ? ' Ford notes: ' + factory.errors.join('; ') + '.' : '');
+      store.set('obd_factory_ab', xml);
+    } catch (e) { $('abStat').textContent = 'Could not read that file: ' + e.message; }
+    renderMods();
+  }
+  const modRows = () => {
+    const extra = factory ? Object.keys(factory.groups).filter(k => !OBD.MODULES.some(m => m.addr === k))
+      .map(k => ({ addr: k, name: k, desc: 'In the factory file. Not on the high-speed bus, so the OBD adapter cannot reach it.' })) : [];
+    return OBD.MODULES.concat(extra);
+  };
+  function verdict(m) {
+    const st = modState[m.addr], g = factory && factory.groups[m.addr];
+    if (!st || !st.read) return g ? '' : '';
+    if (m.addr === '7E0' && g) {
+      const f = OBD.pcmFromAB(g), live = Object.fromEntries((st.read.params || []).map(p => [p.did, p.value]));
+      if (live['16F0'] === undefined) return '<span class="tag warn">No live values</span>';
+      const ok = live['16F0'] === f.tire && Math.abs(live['16F1'] - f.axle) < 0.005;
+      return ok ? '<span class="tag ok">Matches factory</span>' : '<span class="tag bad">Differs</span>';
+    }
+    if (!g) return '<span class="mute">No factory data</span>';
+    const cmp = OBD.compareAB(g, st.read.asbuilt), n = s => cmp.filter(x => x.status === s).length;
+    if (n('differs')) return `<span class="tag bad">${n('differs')} differ</span>`;
+    if (n('match') === cmp.length) return '<span class="tag ok">Matches factory</span>';
+    return n('match') ? `<span class="tag warn">${n('match')} of ${cmp.length} match</span>` : '<span class="tag warn">Not readable</span>';
+  }
+  function renderMods() {
+    const rows = modRows().map(m => {
+      const st = modState[m.addr] || {}, g = factory && factory.groups[m.addr];
+      const onBus = OBD.MODULES.some(x => x.addr === m.addr);
+      const status = !onBus ? '<span class="mute">Not on this bus</span>' : st.found === undefined ? '<span class="mute">Not scanned</span>' : st.found ? '<span class="tag ok">Found</span>' : '<span class="mute">No reply</span>';
+      return `<tr class="mod${modSel === m.addr ? ' sel' : ''}" data-addr="${m.addr}"><td><b>${esc(m.name)}</b> <span class="mono mute">${onBus ? m.addr : ''}</span></td>` +
+        `<td>${status}</td><td>${g ? g.lines.length + (g.lines.length === 1 ? ' line' : ' lines') : '<span class="mute">None</span>'}</td><td>${verdict(m)}</td></tr>`;
+    });
+    $('modTable').querySelector('tbody').innerHTML = rows.join('');
+    renderDetail();
+  }
+  const byteRow = (data, diff) => hx(data).map((h, i) => `<span class="byte${diff && diff[i] ? ' d' : ''}">${h}</span>`).join(' ');
+  function renderDetail() {
+    const el = $('modDetail'); const m = modRows().find(x => x.addr === modSel);
+    if (!m) { el.classList.add('hide'); return; }
+    el.classList.remove('hide');
+    const st = modState[m.addr] || {}, g = factory && factory.groups[m.addr], r = st.read;
+    let h = `<h2>${esc(m.name)} <span class="mono mute">${m.addr}</span></h2><p class="mute" style="margin-top:0">${esc(m.desc)}</p>`;
+    if (r) {
+      h += '<h2>Identification</h2>' + (r.info.length
+        ? '<table class="mt"><tr><th>ID</th><th>Field</th><th>Value</th><th>Raw</th></tr>' + r.info.map(i => `<tr><td class="mono">${i.did}</td><td>${esc(i.label)}</td><td><b>${esc(i.text || '')}</b></td><td class="mono mute">${i.hex}</td></tr>`).join('') + '</table>'
+        : '<p class="mute">The module did not answer any identification requests.</p>');
+    } else if (st.found) h += '<p class="mute">Found. Tap Scan modules again to read it.</p>';
+    if (m.addr === '7E0' && g) {
+      const f = OBD.pcmFromAB(g), live = Object.fromEntries(((r && r.params) || []).map(p => [p.did, p]));
+      const row = (name, fv, lv, raw) => { const st2 = lv === undefined ? '<span class="mute">Not read</span>' : (String(fv) === String(lv) ? '<span class="tag ok">Match</span>' : '<span class="tag bad">Differs</span>'); return `<tr><td>${name}</td><td class="mono">${fv}</td><td class="mono">${lv ?? ''}</td><td class="mono mute">${raw || ''}</td><td>${st2}</td></tr>`; };
+      h += '<h2 style="margin-top:14px">Settings vs factory</h2><table class="mt"><tr><th>Setting</th><th>Factory</th><th>Truck now</th><th>Raw</th><th></th></tr>' +
+        row('Tire revolutions per mile', f.tire, live['16F0'] && live['16F0'].value, live['16F0'] && live['16F0'].raw) +
+        row('Axle ratio', f.axle.toFixed(2), live['16F1'] && live['16F1'].value.toFixed(2), live['16F1'] && live['16F1'].raw) + '</table>' +
+        '<p class="mute">Factory values decoded from PCM lines 1 and 2 of the .ab file. Truck values read live from Ford IDs 16F0 and 16F1.</p>';
+      h += `<h2 style="margin-top:14px">Factory PCM lines</h2><table class="mt"><tr><th>Line</th><th>Data</th><th>Checksum</th></tr>` +
+        g.lines.map(l => `<tr><td>${esc(l.label)}</td><td class="mono">${byteRow(l.data)}</td><td class="mono">${hx([l.ck])[0]} ${OBD.pcmChecksum(l.line, l.data) === l.ck ? '<span class="tag ok">OK</span>' : '<span class="tag bad">Bad</span>'}</td></tr>`).join('') + '</table>' +
+        '<p class="mute">This PCM does not hand out its as-built lines directly, so the comparison uses the two settings above.</p>';
+    } else if (g) {
+      const cmp = r ? OBD.compareAB(g, r.asbuilt) : g.lines.map(l => ({ ...l, status: 'unread' }));
+      h += '<h2 style="margin-top:14px">As-built vs factory</h2><table class="mt"><tr><th>Line</th><th>Factory</th><th>Truck</th><th></th></tr>' +
+        cmp.map(l => `<tr><td class="mono">${esc(l.label)}</td><td class="mono">${byteRow(l.data)}</td><td class="mono">${l.truck ? byteRow(l.truck, l.diff) : ''}</td><td>${{ match: '<span class="tag ok">Match</span>', differs: '<span class="tag bad">Differs</span>', short: '<span class="tag warn">Short</span>', unread: '<span class="mute">Not read</span>' }[l.status]}</td></tr>`).join('') + '</table>' +
+        (r && r.asbuilt.err && !Object.keys(r.asbuilt).some(k => k !== 'err') ? `<p class="mute">The module declined as-built requests (${esc(r.asbuilt.err)}).</p>` : '') +
+        '<p class="mute">Compares the 5 data bytes of each line. Differing bytes are highlighted.</p>';
+    } else if (r && Object.keys(r.asbuilt).some(k => k !== 'err')) {
+      h += '<h2 style="margin-top:14px">As-built read from truck</h2><table class="mt">' + Object.entries(r.asbuilt).filter(([k]) => k !== 'err').map(([k, v]) => `<tr><td class="mono">Block ${k}</td><td class="mono">${byteRow(v)}</td></tr>`).join('') + '</table>';
+    }
+    if (!st.found && st.found !== undefined) h += '<p class="mute">No reply on the high-speed bus. Body modules on the medium-speed bus need an adapter with an MS-CAN switch.</p>';
+    el.innerHTML = h;
+  }
+  $('modTable').onclick = e => { const tr = e.target.closest('tr.mod'); if (!tr) return; modSel = tr.dataset.addr; renderMods(); $('modDetail').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
+  $('btnAbLoad').onclick = () => $('abFile').click();
+  $('abFile').onchange = async e => { const f = e.target.files[0]; if (f) loadFactory(await f.text(), f.name); e.target.value = ''; };
+  $('btnModScan').onclick = async () => {
+    if (!session) { $('modStat').textContent = 'Connect to the truck (or try the demo) on the Logger tab first.'; return; }
+    if (session.running || scanning) { $('modStat').textContent = 'Stop logging or the transmission scan first.'; return; }
+    if (modBusy) return;
+    modBusy = true; $('btnModScan').disabled = true; $('btnStart').disabled = $('btnScan').disabled = $('btnClear').disabled = true;
+    try {
+      const list = OBD.MODULES; let i = 0;
+      for (const m of list) {
+        $('modStat').textContent = `Checking ${m.name} (${m.addr}), ${++i} of ${list.length}`;
+        modState[m.addr] = { found: await session.probeModule(m.addr) }; renderMods();
+      }
+      const found = list.filter(m => modState[m.addr].found);
+      for (const m of found) {
+        $('modStat').textContent = `Reading ${m.name} (${m.addr})`;
+        modState[m.addr].read = await session.readModule(m.addr, m.addr === '7E0'); renderMods();
+      }
+      $('modStat').textContent = `Done. ${found.length} module${found.length === 1 ? '' : 's'} answered: ${found.map(m => m.name).join(', ') || 'none'}. Tap a row for details.`;
+      if (!modSel && found.length) { modSel = found[0].addr; renderMods(); }
+      $('btnModReport').disabled = false;
+    } catch (e) { $('modStat').textContent = 'Scan stopped: ' + e.message; }
+    try { await session.restoreTarget(); } catch {}
+    modBusy = false; $('btnModScan').disabled = false; $('btnStart').disabled = $('btnScan').disabled = $('btnClear').disabled = false; showRaw();
+  };
+  function modReport() {
+    const L = [`# obd_logger v${OBD.VERSION} module report`, `# vehicle: ${VEHICLE}`, `# vin: ${(session && session.meta.vin && session.meta.vin.vin) || '?'}`,
+      `# factory as-built: ${factory ? factory.src + ' (VIN ' + factory.vin + ')' : 'none'}`, `# time: ${new Date().toISOString()}`, ''];
+    for (const m of modRows()) {
+      const st = modState[m.addr]; if (!st) continue;
+      L.push(`[${m.name} ${m.addr}] ${st.found ? 'found' : 'no reply'}`);
+      if (!st.read) continue;
+      st.read.info.forEach(i => L.push(`  id ${i.did} ${i.label}: ${i.text} (${i.hex})`));
+      (st.read.params || []).forEach(p => L.push(`  param ${p.did} ${p.name}: ${p.fmt(p.value)} (${p.raw})`));
+      Object.entries(st.read.asbuilt).forEach(([k, v]) => L.push(k === 'err' ? `  as-built: declined (${v})` : `  as-built block ${k}: ${hx(v).join(' ')}`));
+      const g = factory && factory.groups[m.addr];
+      if (g && m.addr !== '7E0') OBD.compareAB(g, st.read.asbuilt).forEach(l => L.push(`  compare ${l.label}: factory ${hx(l.data).join('')} truck ${l.truck ? hx(l.truck).join('') : '-'} ${l.status}`));
+      if (g && m.addr === '7E0') { const f = OBD.pcmFromAB(g); L.push(`  factory tire_revs_per_mile ${f.tire} axle ${f.axle.toFixed(2)} checksums ${f.checksOk ? 'ok' : 'BAD'}`); }
+    }
+    return L.join('\n') + '\n';
+  }
+  $('btnModReport').onclick = () => shareFile(modReport(), 'modules', 'text/plain', 'txt');
+  document.getElementById('tabs').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('sel', x === b));
+    $('logView').classList.toggle('hide', b.dataset.tab !== 'logger');
+    $('modView').classList.toggle('hide', b.dataset.tab !== 'modules');
+    $('tiles').classList.toggle('hide', b.dataset.tab !== 'logger'); $('alerts').classList.toggle('hide', b.dataset.tab !== 'logger');
+    if (b.dataset.tab !== 'logger') $('history').classList.add('hide');
+  };
+  { const saved = store.get('obd_factory_ab'); loadFactory(saved || FACTORY_AB, saved && saved !== FACTORY_AB ? 'your loaded file' : 'built in (Ford, from your VIN)'); }
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'visible' && session?.running) { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {} }
   });
