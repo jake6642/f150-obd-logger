@@ -203,7 +203,7 @@ h2{font-size:15px;margin:0 0 8px}
 // OBD core: ELM327 protocol, PID decoding, VIN/DTC parsing, alerts, CSV.
 // No DOM access here so it can be tested in node.
 const OBD = (() => {
-  const VERSION = '1.6.1';
+  const VERSION = '1.6.2';
   const C2F = c => c * 9 / 5 + 32;
   const trimPct = b => (b - 128) * 100 / 128;
 
@@ -521,8 +521,18 @@ const OBD = (() => {
       m.protocol = (await e.cmd('ATDP').catch(() => '')).trim();
       m.isCAN = /^[6-9]$/.test(m.protocolNum);
       let sup = supportedFrom(r0, 0x00);
-      if (sup.includes(0x20)) sup = sup.concat(supportedFrom(await e.cmd('0120').catch(() => ''), 0x20));
-      if (sup.includes(0x40)) sup = sup.concat(supportedFrom(await e.cmd('0140').catch(() => ''), 0x40));
+      // The 21-40 and 41-60 lists sometimes come back empty on a busy bus; a missed list silently drops
+      // pedal, absolute load and more for the whole drive, so retry a few times.
+      const more = async (pid, base) => {
+        for (let i = 0; i < 3; i++) {
+          const got = supportedFrom(await e.cmd(pid).catch(() => ''), base);
+          if (got.length) return got;
+          await new Promise(r => setTimeout(r, 300));
+        }
+        return [];
+      };
+      if (sup.includes(0x20)) sup = sup.concat(await more('0120', 0x20));
+      if (sup.includes(0x40)) sup = sup.concat(await more('0140', 0x40));
       m.supported = sup;
       const has = p => sup.includes(parseInt(p, 16));
       this.pids = PIDS.filter(d => has(d.pid));
