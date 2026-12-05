@@ -203,7 +203,7 @@ h2{font-size:15px;margin:0 0 8px}
 // OBD core: ELM327 protocol, PID decoding, VIN/DTC parsing, alerts, CSV.
 // No DOM access here so it can be tested in node.
 const OBD = (() => {
-  const VERSION = '1.6.2';
+  const VERSION = '1.6.3';
   const C2F = c => c * 9 / 5 + 32;
   const trimPct = b => (b - 128) * 100 / 128;
 
@@ -246,7 +246,8 @@ const OBD = (() => {
   ].map(([pid, name, n, f, tier, dp, drive]) => ({ pid, name, n, f, tier, dp, drive }));
   const BY_PID = Object.fromEntries(PIDS.map(d => [parseInt(d.pid, 16), d]));
   const CADENCE = { general: { mid: 3, slow: 10 }, drive: { mid: 4, slow: 30 }, trans: { mid: 4, slow: 20 } };
-  const TRANS_FAST = new Set(['rpm', 'speed_mph', 'throttle_pct', 'load_pct', 'pedal_d_pct']);
+  // MAF is fast here too, so cruise airflow can be compared before and after repairs (fan clutch drag).
+  const TRANS_FAST = new Set(['rpm', 'speed_mph', 'throttle_pct', 'load_pct', 'pedal_d_pct', 'maf_gs']);
 
   // Parse a multi-PID mode 01 reply (e.g. 41 0C xx xx 0D xx ...) into {name: value}
   function parseMulti(resp) {
@@ -744,7 +745,7 @@ const OBD = (() => {
         `# vin_raw: ${m.vinRaw || ''}`,
         `# adapter: ${m.elm || ''}`,
         `# protocol: ${m.protocol || ''} (ATDPN ${m.protocolNum || ''})`,
-        `# mode: ${m.mode === 'drive' ? 'fuel_and_shifting (fast: rpm speed throttle load maf rail_pressure upstream_o2 stft timing pedal)' : m.mode === 'trans' ? 'transmission (fast: rpm speed throttle load pedal + Ford DIDs; dXXXX columns are raw hex, decoded names are provisional)' : 'general'}  multi_pid: ${m.multi ? 'yes' : 'no'}`,
+        `# mode: ${m.mode === 'drive' ? 'fuel_and_shifting (fast: rpm speed throttle load maf rail_pressure upstream_o2 stft timing pedal)' : m.mode === 'trans' ? 'transmission (fast: rpm speed throttle load pedal maf + Ford DIDs; dXXXX columns are raw hex, decoded names are provisional)' : 'general'}  multi_pid: ${m.multi ? 'yes' : 'no'}`,
         `# supported_mode01_pids: ${sup}`,
         `# header: ${m.header || ''}  ford_dids: ${(this.fordDids || []).map(x => x.did + ':' + x.n).join(' ') || 'none (not scanned)'}`,
         ...(m.cleared_at ? [`# codes_cleared_at: ${m.cleared_at}`] : []),
@@ -1170,7 +1171,7 @@ if (typeof module !== 'undefined') module.exports = OBD;
       ? 'Fast sampling of RPM, speed, throttle, rail pressure and O2 to catch shift slip and fuel starvation. Allow location when asked so GPS speed can be checked against the truck\'s.'
       : mode === 'trans'
       ? (session && session.fordDids && session.fordDids.length
-          ? 'RPM, speed and throttle every sample, plus the Ford transmission data found by the scan. Values marked * are best guesses until checked against a drive.'
+          ? 'RPM, speed, throttle, load, pedal and airflow (MAF) every sample, plus the Ford transmission data found by the scan. Values marked * are best guesses until checked against a drive.'
           : 'Run "Scan transmission data" first (parked, engine running). Without it this mode only logs RPM, speed and throttle.')
       : 'Everything the truck reports, about once a second. Good for a general health check.';
   };
