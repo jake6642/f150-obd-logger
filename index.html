@@ -58,7 +58,7 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;max-height:240px;ov
 .seg button{min-height:40px;padding:8px;border-radius:9px;background:transparent;color:var(--mute);font-weight:600}
 .seg button.sel{background:var(--card);color:var(--text)}
 .tabs{display:flex;gap:4px;margin:0 0 12px;border-bottom:1px solid var(--line)}
-.tabs button{flex:0 0 auto;min-height:40px;padding:8px 16px;border-radius:10px 10px 0 0;background:transparent;color:var(--mute)}
+.tabs button{flex:0 0 auto;min-height:40px;padding:8px 12px;border-radius:10px 10px 0 0;background:transparent;color:var(--mute)}
 .tabs button.sel{background:var(--card);color:var(--text);border:1px solid var(--line);border-bottom-color:var(--card);margin-bottom:-1px}
 table.mt{width:100%;border-collapse:collapse;font-size:13px}
 table.mt th{text-align:left;font-weight:600;color:var(--mute);padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -71,7 +71,29 @@ table.mt tr.mod{cursor:pointer} table.mt tr.mod:hover td,table.mt tr.mod.sel td{
 .scroll{overflow-x:auto}
 table.mt td.mono.mute{word-break:break-all;max-width:140px}
 h2{font-size:15px;margin:0 0 8px}
-.tabs a.tablink{flex:0 0 auto;margin-left:auto;min-height:40px;padding:8px 16px;display:flex;align-items:center;color:var(--mute);font-weight:600;text-decoration:none}
+.tabs a.tablink{flex:0 0 auto;margin-left:auto;min-height:40px;padding:8px 12px;display:flex;align-items:center;color:var(--mute);font-weight:600;text-decoration:none}
+.cx-hero{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.cx .l{font-size:12px;color:var(--mute)}
+.cx .r{font-size:12px;color:var(--mute)}
+.cx .big .v{font:700 44px/1.1 ui-monospace,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;margin-top:2px}
+.cx .big .v small{font-size:15px;font-weight:600;color:var(--mute)}
+.cx-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.cx .v2{font:700 28px/1.15 ui-monospace,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+.bar{position:relative;height:10px;border-radius:99px;background:var(--btn);overflow:hidden;margin-top:8px}
+.bar i{position:absolute;inset:0 auto 0 0;width:0;border-radius:99px;background:var(--accent);transition:width .3s}
+.bar i.warn{background:var(--warn)} .bar i.bad{background:var(--alarm)} .bar i.ok{background:var(--ok)}
+.gauge{padding:10px 0;border-top:1px solid var(--line)} .gauge:first-child{border-top:0;padding-top:0}
+.gauge .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.gauge .gv{font:700 20px ui-monospace,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+.gauge .gv.warn{color:var(--warn)} .gauge .gv.bad{color:var(--alarm)}
+table.trip{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+table.trip th{text-align:right;color:var(--mute);font-weight:600;font-size:12px;padding:4px 0 6px}
+table.trip th:first-child,table.trip td:first-child{text-align:left;color:var(--mute)}
+table.trip td{text-align:right;padding:6px 0;border-top:1px solid var(--line)}
+table.trip td b{font-weight:700}
+.set{display:grid;grid-template-columns:1fr auto;gap:10px 12px;align-items:center;margin-top:10px;font-size:14px}
+.set input[type=number]{width:96px;font:inherit;padding:8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);text-align:right}
+@media (max-width:380px){.cx .big .v{font-size:36px}.cx .v2{font-size:23px}}
 </style>
 </head>
 <body>
@@ -81,7 +103,7 @@ h2{font-size:15px;margin:0 0 8px}
 </header>
 
 <nav class="tabs" id="tabs" role="tablist">
-  <button data-tab="logger" class="sel" role="tab">Logger</button><button data-tab="modules" role="tab">Modules</button><a class="tablink" href="https://claude.ai/artifact/Xwbs39xpMAX2NVSG2gn7BB" target="_blank" rel="noopener">Trends ↗</a>
+  <button data-tab="logger" class="sel" role="tab">Logger</button><button data-tab="cluster" role="tab">Cluster</button><button data-tab="modules" role="tab">Modules</button><a class="tablink" href="https://claude.ai/artifact/Xwbs39xpMAX2NVSG2gn7BB" target="_blank" rel="noopener">Trends ↗</a>
 </nav>
 <div id="nobt" class="card hide">
   <b>Web Bluetooth isn't available in this browser.</b>
@@ -94,8 +116,13 @@ h2{font-size:15px;margin:0 0 8px}
     <button id="btnConnect" class="primary">Connect adapter</button>
     <button id="btnDemo">Try demo</button>
   </div>
+  <div class="row hide" id="pickRow" style="margin-top:8px"><button id="btnPick">Use a different adapter</button></div>
   <p class="mute" id="status">Plug the Amtifo in, turn the key to ON (engine running is best), then tap Connect and pick the adapter from the list.</p>
   <div id="recover" class="row hide"><button id="btnRecover">Download last saved session</button></div>
+  <details id="flagHelp" class="hide" style="margin-top:10px"><summary>Skip the Bluetooth picker entirely</summary>
+    <div class="howto"><p>Chrome on Android needs one setting turned on before a page can reconnect to a remembered adapter without showing the picker. Until then the picker opens with only your adapter in it, so it is one tap.</p>
+    <ol><li>In Chrome, open <b>chrome://flags/#enable-web-bluetooth-new-permissions-backend</b> (type it in the address bar).</li><li>Set it to <b>Enabled</b> and tap Relaunch.</li><li>Connect once more from this page. After that it connects by itself when the page opens.</li></ol></div>
+  </details>
 </div>
 
 <div class="card hide" id="demoBar" style="border-color:var(--warn)">
@@ -176,6 +203,68 @@ h2{font-size:15px;margin:0 0 8px}
 <div class="grid" id="tiles"></div>
 
 </section>
+
+<section id="clusterView" class="cx hide">
+  <div class="card">
+    <div class="row">
+      <button id="cxConnect" class="primary">Connect</button>
+      <button id="cxStart" class="primary hide">Start</button>
+      <button id="cxStop" class="stop hide">Stop</button>
+    </div>
+    <p class="mute" id="cxStat" style="margin:8px 0 0">Not connected. The cluster fills in while the logger is running, and the drive is still recorded for sharing.</p>
+  </div>
+  <div class="cx-hero">
+    <div class="card big"><div class="l">Speed</div><div class="v"><span id="cx_speed">--</span><small> mph</small></div><div class="r" id="cx_speedSub">&nbsp;</div></div>
+    <div class="card big"><div class="l">RPM</div><div class="v" id="cx_rpm">--</div><div class="r" id="cx_gear">&nbsp;</div></div>
+  </div>
+  <div class="card">
+    <div class="cx-row">
+      <div><div class="l">Instant</div><div class="v2" id="cx_inst">--</div><div class="r">mpg</div></div>
+      <div><div class="l">This drive</div><div class="v2" id="cx_avg">--</div><div class="r">mpg average</div></div>
+      <div><div class="l">Range</div><div class="v2" id="cx_range">--</div><div class="r" id="cx_rangeSub">miles to empty</div></div>
+    </div>
+    <div class="bar" aria-hidden="true"><i id="cx_instBar"></i></div>
+    <div class="l" style="margin-top:14px">Fuel <span id="cx_fuelTxt"></span></div>
+    <div class="bar" aria-hidden="true"><i id="cx_fuelBar"></i></div>
+  </div>
+  <div class="card">
+    <h2>Trip</h2>
+    <table class="trip">
+      <thead><tr><th></th><th>This drive</th><th>Since reset</th></tr></thead>
+      <tbody>
+        <tr><td>Distance</td><td><b id="tr_d_mi">--</b></td><td><b id="tr_a_mi">--</b></td></tr>
+        <tr><td>Time</td><td id="tr_d_time">--</td><td id="tr_a_time">--</td></tr>
+        <tr><td>Fuel used</td><td id="tr_d_gal">--</td><td id="tr_a_gal">--</td></tr>
+        <tr><td>Average mpg</td><td><b id="tr_d_mpg">--</b></td><td><b id="tr_a_mpg">--</b></td></tr>
+        <tr><td>Avg speed, moving</td><td id="tr_d_mov">--</td><td id="tr_a_mov">--</td></tr>
+        <tr><td>Avg speed, overall</td><td id="tr_d_avg">--</td><td id="tr_a_avg">--</td></tr>
+      </tbody>
+    </table>
+    <div class="row" style="margin-top:10px"><button id="cxReset">Reset "since reset"</button></div>
+  </div>
+  <div class="card">
+    <h2>Gauges</h2>
+    <div id="cx_gauges"><p class="mute">Connect to see the gauges this truck reports.</p></div>
+  </div>
+  <div class="card">
+    <h2>Tire pressure</h2>
+    <p class="mute" style="margin:0">Not available here. On this truck the tire pressure sensors report to the body module on the medium-speed network, which this adapter can't reach. An adapter with a medium-speed (MS-CAN) switch may be able to read them.</p>
+  </div>
+  <details class="card" id="cxSettings">
+    <summary>Settings</summary>
+    <div class="set">
+      <label for="setTank">Fuel tank size (gallons)</label><input type="number" id="setTank" step="0.5" min="5" max="60">
+      <label for="setCorr">Speed correction <span class="mute" id="corrNote"></span></label><input type="number" id="setCorr" step="0.01" min="0.8" max="1.3">
+      <label for="setAuto">Learn speed correction from GPS</label><input type="checkbox" id="setAuto" style="width:22px;height:22px;justify-self:end">
+      <label for="setCal">Mileage correction</label><input type="number" id="setCal" step="0.01" min="0.6" max="1.5">
+    </div>
+    <div class="howto mute" style="margin-top:10px">
+      <p>Speed correction scales the truck's speed to true speed. The 22-inch tires make the truck read about 11% low, so it starts at 1.11 and fine-tunes itself from GPS when location is allowed. After the tire size is fixed in the computer it should settle near 1.00.</p>
+      <p>Mileage is worked out from airflow and the fuel trims, so it is an estimate. To calibrate: fill up, reset "since reset", drive a tank, fill up again, then divide the miles by the gallons the pump put in. Set Mileage correction to that number divided by the "since reset" average shown here.</p>
+      <p>Tank size: check the owner's manual or the sticker on the fuel door. 2004 to 2008 F-150s came with 26.5, 30 or 36 gallon tanks depending on cab and bed.</p>
+    </div>
+  </details>
+</section>
 <section id="modView" class="hide">
   <div class="card">
     <h2>Modules</h2>
@@ -205,7 +294,7 @@ h2{font-size:15px;margin:0 0 8px}
 // OBD core: ELM327 protocol, PID decoding, VIN/DTC parsing, alerts, CSV.
 // No DOM access here so it can be tested in node.
 const OBD = (() => {
-  const VERSION = '1.6.3';
+  const VERSION = '1.7.0';
   const C2F = c => c * 9 / 5 + 32;
   const trimPct = b => (b - 128) * 100 / 128;
 
@@ -934,7 +1023,46 @@ const OBD = (() => {
     }
   }
 
-  return { VERSION, MODULES, INFO_DIDS, PCM_PARAMS, svcReply, parseAB, pcmChecksum, pcmFromAB, compareAB, PIDS, mode22, FORD_DECODE, parseMulti, Elm, Session, Alerts, FakeTransport, parseVIN, vinCheck, decodeDTCs, decodePid, mode01, supportedFrom, messages };
+
+  // ---------- trip computer ----------
+  // Fuel is worked out from airflow the same way the engine computer does: air / (14.7 x commanded lambda),
+  // corrected by the fuel trims, and zero during decel fuel cut. Speed is scaled by `corr` because the
+  // truck's speed reads low on the oversize tires.
+  const GAS_G_PER_GAL = 2767;  // E10 gasoline, about 6.1 lb per gallon
+  class Trip {
+    constructor(o = {}) { this.o = Object.assign({ afr: 14.7, corr: 1, cal: 1 }, o); this.reset(); }
+    reset() { this.mi = 0; this.gal = 0; this.sec = 0; this.moving = 0; this.lastT = null; this.inst = null; this.mph = null; this.gph = null; }
+    static fuelGph(s, afr = 14.7) {
+      if (!(s.maf_gs >= 0)) return null;
+      if (s.fuel_sys_b1 === 'OL_load' && s.throttle_pct < 16 && s.rpm > 1100) return 0;   // decel fuel cut
+      const lam = s.cmd_lambda > 0.6 && s.cmd_lambda < 1.4 ? s.cmd_lambda : 1;
+      const banks = [1, 2].map(b => (s['stft_b' + b + '_pct'] ?? 0) + (s['ltft_b' + b + '_pct'] ?? 0));
+      const trim = Math.max(-25, Math.min(25, (banks[0] + banks[1]) / 2));
+      return s.maf_gs / (afr * lam) * (1 + trim / 100) * 3600 / GAS_G_PER_GAL;
+    }
+    step(t, s) {
+      const dt = this.lastT === null ? 0 : Math.min(Math.max(t - this.lastT, 0), 5);
+      this.lastT = t;
+      this.mph = s.speed_mph == null ? null : s.speed_mph * this.o.corr;
+      const g = Trip.fuelGph(s, this.o.afr);
+      this.gph = g === null ? null : g / this.o.cal;
+      if (dt > 0) {
+        this.sec += dt;
+        if (this.mph > 0.5) this.moving += dt;
+        if (this.mph != null) this.mi += this.mph * dt / 3600;
+        if (this.gph != null) this.gal += this.gph * dt / 3600;
+      }
+      this.inst = this.mph > 3 && this.gph != null ? (this.gph > 0 ? Math.min(99, this.mph / this.gph) : 99) : null;
+      return this;
+    }
+    add(o) { this.mi += o.mi; this.gal += o.gal; this.sec += o.sec; this.moving += o.moving; }
+    get mpg() { return this.gal > 0.02 ? this.mi / this.gal : null; }
+    get avgMph() { return this.sec > 5 ? this.mi / (this.sec / 3600) : null; }
+    get movingMph() { return this.moving > 5 ? this.mi / (this.moving / 3600) : null; }
+    toJSON() { return { mi: this.mi, gal: this.gal, sec: this.sec, moving: this.moving }; }
+  }
+
+  return { VERSION, Trip, GAS_G_PER_GAL, MODULES, INFO_DIDS, PCM_PARAMS, svcReply, parseAB, pcmChecksum, pcmFromAB, compareAB, PIDS, mode22, FORD_DECODE, parseMulti, Elm, Session, Alerts, FakeTransport, parseVIN, vinCheck, decodeDTCs, decodePid, mode01, supportedFrom, messages };
 })();
 if (typeof module !== 'undefined') module.exports = OBD;
 
@@ -963,7 +1091,7 @@ if (typeof module !== 'undefined') module.exports = OBD;
 
   const STICKY_S = 20;
   let shown = new Map(), history = [], histDirty = false;
-  let session = null, transport = null, wakeLock = null, stats = {}, mode = 'drive', gpsWatch = null, lastPaint = 0, lastSave = 0;
+  let connected = false, session = null, transport = null, wakeLock = null, stats = {}, mode = 'drive', gpsWatch = null, lastPaint = 0, lastSave = 0;
 
   if (!navigator.bluetooth) { $('nobt').classList.remove('hide'); $('btnConnect').disabled = true; }
   if (store.get('obd_last_csv')) $('recover').classList.remove('hide');
@@ -971,12 +1099,30 @@ if (typeof module !== 'undefined') module.exports = OBD;
   const setStatus = m => $('status').textContent = m;
   const pill = (t, cls='') => { $('pill').textContent = t; $('pill').className = 'pill ' + cls; };
 
+  // The adapter picked once is remembered. With Chrome's persistent Bluetooth permissions (getDevices)
+  // the page reconnects to it without the picker; otherwise the picker opens showing only that adapter.
+  const DEV_KEY = 'obd_adapter';
+  const savedDev = () => { try { return JSON.parse(store.get(DEV_KEY) || 'null'); } catch { return null; } };
+  const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what)), ms))]);
+  let remembered = null;
+  async function findRemembered() {
+    const sv = savedDev();
+    if (!sv || !navigator.bluetooth || !navigator.bluetooth.getDevices) return null;
+    try { const ds = await navigator.bluetooth.getDevices(); return ds.find(d => d.id === sv.id) || null; } catch { return null; }
+  }
   class BleTransport {
+    constructor(dev = null, pick = 'saved') { this.preset = dev; this.pick = pick; }
     async connect() {
-      this.dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES });
-      this.dev.addEventListener('gattserverdisconnected', () => this.onDisconnect && this.onDisconnect());
+      const sv = savedDev();
+      if (this.preset) this.dev = this.preset;
+      else if (this.pick === 'saved' && sv && sv.name) this.dev = await navigator.bluetooth.requestDevice({ filters: [{ name: sv.name }], optionalServices: SERVICES });
+      else this.dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES });
+      store.set(DEV_KEY, JSON.stringify({ id: this.dev.id, name: this.dev.name || '' }));
+      if (!this.listening) { this.listening = true; this.dev.addEventListener('gattserverdisconnected', () => this.onDisconnect && this.onDisconnect()); }
       setStatus('Connecting to ' + (this.dev.name || 'adapter'));
-      const gatt = await this.dev.gatt.connect();
+      let gatt;
+      try { gatt = await withTimeout(this.dev.gatt.connect(), 12000, 'timeout'); }
+      catch { await new Promise(r => setTimeout(r, 800)); gatt = await withTimeout(this.dev.gatt.connect(), 12000, 'Could not reach ' + (this.dev.name || 'the adapter') + '. Is it plugged in and the key on?'); }
       const svcs = await gatt.getPrimaryServices();
       let notify = null, write = null;
       for (const s of svcs) {
@@ -1009,10 +1155,11 @@ if (typeof module !== 'undefined') module.exports = OBD;
 
   async function begin(t, label) {
     transport = t;
-    $('btnConnect').disabled = $('btnDemo').disabled = true;
+    $('btnConnect').disabled = $('btnDemo').disabled = $('cxConnect').disabled = $('btnPick').disabled = true;
     try {
       const name = t.connect ? await t.connect() : label;
       const demo = t instanceof OBD.FakeTransport;
+      connected = true;
       pill(demo ? 'Demo' : 'Connected', demo ? '' : 'on');
       $('demoBar').classList.toggle('hide', !demo);
       $('connectCard').classList.toggle('hide', demo);
@@ -1021,20 +1168,22 @@ if (typeof module !== 'undefined') module.exports = OBD;
         onRow, onError: e => setStatus('Read error: ' + e.message),
         yield: () => new Promise(r => setTimeout(r, 0)),
       });
-      t.onDisconnect = () => { pill('Disconnected'); setStatus('Adapter disconnected. Your data is kept, tap Share CSV.'); if (session && session.running) { session.running = false; finishUi(); } };
+      t.onDisconnect = () => { pill('Disconnected'); setStatus('Adapter disconnected. Your data is kept, tap Share CSV. Tap Connect to reconnect.'); if (session && session.running) { session.running = false; finishUi(); } $('connectCard').classList.remove('hide'); $('btnConnect').disabled = $('cxConnect').disabled = $('btnPick').disabled = false; $('btnDemo').disabled = false; connected = false; syncCx(); };
       const m = await session.init();
       showInfo(m, name);
       try { session.fordDids = JSON.parse(store.get(didKey()) || '[]') || []; } catch { session.fordDids = []; }
       showFord();
       buildTiles();
       $('logCard').classList.remove('hide');
+      if (!demo) { remembered = transport.dev; updateConnectUi(); }
       setStatus('Connected. Start logging, then drive normally and reproduce the problem if you can.');
     } catch (e) {
-      setStatus(e.name === 'NotFoundError' ? 'No adapter picked. If the Amtifo never shows in the list, it is probably classic Bluetooth (see notes).' : 'Problem: ' + e.message);
-      pill('Not connected');
-      $('btnConnect').disabled = !navigator.bluetooth; $('btnDemo').disabled = false;
+      try { t.disconnect && t.disconnect(); } catch {}
+      setStatus(e.name === 'NotFoundError' ? 'No adapter picked. Tap Connect to try again.' : 'Problem: ' + e.message + ' Tap Connect to try again.');
+      pill('Not connected'); session = null;
+      $('btnConnect').disabled = $('cxConnect').disabled = $('btnPick').disabled = !navigator.bluetooth; $('btnDemo').disabled = false;
     }
-    showRaw();
+    syncCx(); showRaw();
   }
 
   function showInfo(m, name) {
@@ -1074,8 +1223,10 @@ if (typeof module !== 'undefined') module.exports = OBD;
       shown.set(k, { level: a.level, msg: a.msg, last: t, first: cur ? cur.first : t });
     }
     for (const [k, v] of shown) if (t - v.last > STICKY_S) shown.delete(k);
+    tripStep(row, latest);
     if (now - lastPaint < 250 && !fresh.length && !histDirty) return;
     lastPaint = now;
+    if (!$('clusterView').classList.contains('hide')) paintCluster(row, latest);
     for (const k in row) {
       const el = $('t_' + k); if (!el) continue;
       const v = row[k];
@@ -1111,6 +1262,7 @@ if (typeof module !== 'undefined') module.exports = OBD;
     session.alerts = new OBD.Alerts(); session.activeAlerts = new Map(); session.notified = new Map();
     shown = new Map(); history = []; $('alerts').innerHTML = ''; $('histList').innerHTML = ''; $('history').classList.add('hide');
     session.external = {}; session.externalCols = [];
+    tripD.reset(); tripA.lastT = null; fuelHist = []; gstats = {}; syncCx();
     if (navigator.geolocation) {
       session.externalCols = ['gps_mph'];
       try {
@@ -1120,6 +1272,7 @@ if (typeof module !== 'undefined') module.exports = OBD;
       } catch {}
     }
     session.start().catch(e => setStatus('Logging stopped: ' + e.message));
+    syncCx();
   }
 
   async function finishUi() {
@@ -1128,6 +1281,7 @@ if (typeof module !== 'undefined') module.exports = OBD;
     try { await wakeLock?.release(); } catch {}
     if (gpsWatch !== null) { try { navigator.geolocation.clearWatch(gpsWatch); } catch {} gpsWatch = null; }
     store.set('obd_last_csv', session.csv(VEHICLE));
+    saveTripA(); syncCx();
   }
 
   async function stopLog() {
@@ -1161,7 +1315,12 @@ if (typeof module !== 'undefined') module.exports = OBD;
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
 
-  $('btnConnect').onclick = () => begin(new BleTransport());
+  const connectNow = () => begin(new BleTransport(remembered));
+  $('btnConnect').onclick = connectNow;
+  $('cxConnect').onclick = connectNow;
+  $('btnPick').onclick = () => begin(new BleTransport(null, 'any'));
+  $('cxStart').onclick = () => { if (session && !session.running) startLog(); };
+  $('cxStop').onclick = () => { if (session && session.running) stopLog(); };
   $('btnDemo').onclick = () => begin(new OBD.FakeTransport(), 'Demo truck');
   $('btnExitDemo').onclick = () => { if (session) session.running = false; location.reload(); };
   $('btnStart').onclick = startLog;
@@ -1222,6 +1381,113 @@ if (typeof module !== 'undefined') module.exports = OBD;
     session.note(t);
     e.target.style.outline = '2px solid var(--accent)'; setTimeout(() => e.target.style.outline = '', 600);
     if (!session.running) setStatus('Note saved for the next sample (start logging to record it).');
+  };
+
+
+  // ---------- Cluster tab ----------
+  const num = (k, d) => { const v = parseFloat(store.get(k)); return Number.isFinite(v) ? v : d; };
+  const cfg = { tank: num('obd_tank_gal', 26.5), corr: num('obd_speed_corr', 1.11), cal: num('obd_mpg_cal', 1), auto: store.get('obd_speed_auto') !== '0' };
+  const tripD = new OBD.Trip({ corr: cfg.corr, cal: cfg.cal }), tripA = new OBD.Trip({ corr: cfg.corr, cal: cfg.cal });
+  try { const a = JSON.parse(store.get('obd_tripA') || 'null'); if (a) tripA.add(a); } catch {}
+  let fuelHist = [], gpsRatios = [], gstats = {}, lastTripSave = 0, resetArmed = 0;
+  const saveTripA = () => store.set('obd_tripA', JSON.stringify(tripA));
+  function setCorr(v, why) {
+    cfg.corr = +v.toFixed(3); tripD.o.corr = tripA.o.corr = cfg.corr; store.set('obd_speed_corr', cfg.corr);
+    $('setCorr').value = cfg.corr.toFixed(2); $('corrNote').textContent = why || '';
+  }
+  function tripStep(row, s) {
+    tripD.step(row.t_s, s); tripA.step(row.t_s, s);
+    if (row.fuel_level_pct !== undefined) { fuelHist.push(row.fuel_level_pct); if (fuelHist.length > 9) fuelHist.shift(); }
+    for (const k in row) if (typeof row[k] === 'number') { const g = gstats[k] || (gstats[k] = { min: row[k], max: row[k] }); g.min = Math.min(g.min, row[k]); g.max = Math.max(g.max, row[k]); }
+    // learn the speed correction from GPS at steady speeds above 25 mph
+    if (cfg.auto && row.gps_mph > 25 && row.speed_mph > 25) {
+      gpsRatios.push(row.gps_mph / row.speed_mph); if (gpsRatios.length > 400) gpsRatios.shift();
+      if (gpsRatios.length >= 40 && gpsRatios.length % 20 === 0) {
+        const m = [...gpsRatios].sort((a, b) => a - b)[gpsRatios.length >> 1];
+        if (m > 0.85 && m < 1.3) setCorr(m, '(from GPS)');
+      }
+    }
+    const now = Date.now(); if (now - lastTripSave > 15000) { lastTripSave = now; saveTripA(); }
+  }
+  const GAUGES = [
+    { k: 'coolant_F', label: 'Coolant', u: '°F', lo: 100, hi: 260, st: v => v > 240 ? 'bad' : v > 225 ? 'warn' : 'ok' },
+    { k: 'tft_F', label: 'Transmission fluid', u: '°F', lo: 80, hi: 280, st: v => v > 240 ? 'bad' : v > 210 ? 'warn' : 'ok' },
+    { k: 'oil_temp_F', label: 'Engine oil', u: '°F', lo: 80, hi: 300, st: v => v > 270 ? 'bad' : v > 250 ? 'warn' : 'ok' },
+    { k: 'intake_air_F', label: 'Intake air', u: '°F', lo: 0, hi: 180, st: v => v > 150 ? 'warn' : '' },
+    { k: 'ambient_F', label: 'Outside air', u: '°F', lo: 0, hi: 120, st: () => '' },
+    { k: 'module_v', label: 'Battery / charging', u: 'V', lo: 10, hi: 16, dp: 1, st: (v, s) => v < 12 || v > 15.2 ? 'bad' : (s.rpm > 400 && v < 13.2) ? 'warn' : 'ok' },
+    { k: 'cat_b1s1_F', label: 'Catalyst bank 1 (estimated)', u: '°F', lo: 0, hi: 1800, st: v => v > 1600 ? 'bad' : v > 1450 ? 'warn' : '' },
+    { k: 'cat_b2s1_F', label: 'Catalyst bank 2 (estimated)', u: '°F', lo: 0, hi: 1800, st: v => v > 1600 ? 'bad' : v > 1450 ? 'warn' : '' },
+  ];
+  function buildGauges() {
+    const have = new Set(session ? session.pids.map(d => d.name).concat(session.fordCols()) : []);
+    const list = GAUGES.filter(g => have.has(g.k));
+    const missing = [!have.has('oil_temp_F') && 'engine oil temperature', !have.has('tft_F') && 'transmission temperature (run "Scan transmission data" on the Logger tab)'].filter(Boolean);
+    $('cx_gauges').innerHTML = list.map(g => `<div class="gauge" id="g_${g.k}"><div class="top"><span>${g.label}</span><span class="gv">--</span></div><div class="bar"><i></i></div><div class="r mute">&nbsp;</div></div>`).join('') +
+      (missing.length ? `<p class="mute" style="margin:10px 0 0">Not reported on this connection: ${missing.join('; ')}.</p>` : '');
+  }
+  const fmtT = sec => { const m = Math.round(sec / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`; };
+  const f1 = (v, d = 1) => v == null || !Number.isFinite(v) ? '--' : v.toFixed(d);
+  function paintTrip(id, tr) {
+    $(id + '_mi').textContent = f1(tr.mi) + ' mi'; $(id + '_time').textContent = fmtT(tr.sec);
+    $(id + '_gal').textContent = f1(tr.gal, 2) + ' gal'; $(id + '_mpg').textContent = f1(tr.mpg);
+    $(id + '_mov').textContent = tr.movingMph == null ? '--' : f1(tr.movingMph, 0) + ' mph'; $(id + '_avg').textContent = tr.avgMph == null ? '--' : f1(tr.avgMph, 0) + ' mph';
+  }
+  function paintCluster(row, s) {
+    const mph = s.speed_mph == null ? null : s.speed_mph * cfg.corr;
+    $('cx_speed').textContent = mph == null ? '--' : Math.round(mph);
+    $('cx_speedSub').textContent = s.speed_mph == null ? '' : `truck shows ${Math.round(s.speed_mph)}` + (s.gps_mph != null && session && session.running ? ` · GPS ${Math.round(s.gps_mph)}` : '');
+    $('cx_rpm').textContent = s.rpm == null ? '--' : Math.round(s.rpm).toLocaleString();
+    const gear = s.trans_gear == null ? '' : 'Gear ' + (s.trans_gear >= 4 ? 'OD' : s.trans_gear);
+    const tcc = s.tcc_slip_rpm == null || !(s.trans_gear >= 3) ? '' : Math.abs(s.tcc_slip_rpm) < 60 ? ' · converter locked' : ` · slip ${Math.round(s.tcc_slip_rpm)}`;
+    $('cx_gear').textContent = gear + tcc || ' ';
+    $('cx_inst').textContent = tripD.inst == null ? (s.speed_mph != null && s.speed_mph <= 3 && tripD.gph != null ? f1(tripD.gph, 2) : '--') : tripD.inst >= 99 ? '99+' : f1(tripD.inst);
+    $('cx_inst').parentElement.querySelector('.r').textContent = tripD.inst == null && tripD.gph != null && s.speed_mph != null && s.speed_mph <= 3 ? 'gal/hr idle' : 'mpg';
+    const ib = $('cx_instBar'); ib.style.width = (tripD.inst == null ? 0 : Math.min(100, tripD.inst / 30 * 100)) + '%';
+    ib.className = tripD.inst == null ? '' : tripD.inst < 10 ? 'warn' : 'ok';
+    $('cx_avg').textContent = f1(tripD.mpg);
+    const lvl = fuelHist.length ? [...fuelHist].sort((a, b) => a - b)[fuelHist.length >> 1] : s.fuel_level_pct;
+    const galLeft = lvl == null ? null : lvl / 100 * cfg.tank;
+    const useA = tripA.mi >= 10 && tripA.mpg, avg = useA ? tripA.mpg : (tripD.mi >= 2 ? tripD.mpg : null);
+    $('cx_range').textContent = galLeft == null || !avg ? '--' : Math.round(galLeft * avg);
+    $('cx_rangeSub').textContent = avg ? `at ${avg.toFixed(1)} mpg ${useA ? 'avg' : 'this drive'}` : 'miles to empty';
+    $('cx_fuelTxt').textContent = lvl == null ? '' : `${Math.round(lvl)}% · about ${galLeft.toFixed(1)} of ${cfg.tank} gal`;
+    const fb = $('cx_fuelBar'); fb.style.width = (lvl == null ? 0 : lvl) + '%'; fb.className = lvl == null ? '' : lvl < 12 ? 'bad' : lvl < 25 ? 'warn' : 'ok';
+    paintTrip('tr_d', tripD); paintTrip('tr_a', tripA);
+    for (const g of GAUGES) {
+      const el = $('g_' + g.k); if (!el) continue;
+      const v = s[g.k]; if (v == null) continue;
+      const st = g.st(v, s);
+      const gv = el.querySelector('.gv'); gv.textContent = v.toFixed(g.dp || 0) + ' ' + g.u; gv.className = 'gv ' + (st === 'ok' ? '' : st);
+      const bi = el.querySelector('i'); bi.style.width = Math.max(2, Math.min(100, (v - g.lo) / (g.hi - g.lo) * 100)) + '%'; bi.className = st;
+      const mm = gstats[g.k]; el.querySelector('.r').textContent = mm ? `this drive: low ${mm.min.toFixed(g.dp || 0)} · high ${mm.max.toFixed(g.dp || 0)}` : ' ';
+    }
+  }
+  function syncCx() {
+    const running = !!(session && session.running);
+    $('cxConnect').classList.toggle('hide', !!(session && connected));
+    $('cxStart').classList.toggle('hide', !(session && connected) || running);
+    $('cxStop').classList.toggle('hide', !running);
+    $('cxStat').textContent = !(session && connected) ? 'Not connected. The cluster fills in while the logger is running, and the drive is still recorded for sharing.'
+      : running ? 'Running. This drive is being logged too, so you can still share it from the Logger tab.' : 'Connected. Tap Start to fill in the cluster.';
+    if (session && connected && !$('cx_gauges').querySelector('.gauge')) buildGauges();
+    paintTrip('tr_d', tripD); paintTrip('tr_a', tripA);
+  }
+  function updateConnectUi() {
+    const sv = savedDev(), name = sv && sv.name;
+    $('btnConnect').textContent = name ? 'Connect to ' + name : 'Connect adapter';
+    $('cxConnect').textContent = name ? 'Connect to ' + name : 'Connect';
+    $('pickRow').classList.toggle('hide', !sv);
+    $('flagHelp').classList.toggle('hide', !sv || !!(navigator.bluetooth && navigator.bluetooth.getDevices));
+  }
+  $('setTank').value = cfg.tank; $('setCorr').value = cfg.corr.toFixed(2); $('setCal').value = cfg.cal.toFixed(2); $('setAuto').checked = cfg.auto;
+  $('setTank').onchange = e => { const v = parseFloat(e.target.value); if (v > 4 && v < 61) { cfg.tank = v; store.set('obd_tank_gal', v); } };
+  $('setCorr').onchange = e => { const v = parseFloat(e.target.value); if (v > 0.79 && v < 1.31) { setCorr(v, '(set by you)'); cfg.auto = false; $('setAuto').checked = false; store.set('obd_speed_auto', '0'); } };
+  $('setAuto').onchange = e => { cfg.auto = e.target.checked; store.set('obd_speed_auto', cfg.auto ? '1' : '0'); gpsRatios = []; };
+  $('setCal').onchange = e => { const v = parseFloat(e.target.value); if (v > 0.59 && v < 1.51) { cfg.cal = v; tripD.o.cal = tripA.o.cal = v; store.set('obd_mpg_cal', v); } };
+  $('cxReset').onclick = () => {
+    if (Date.now() - resetArmed > 4000) { resetArmed = Date.now(); $('cxReset').textContent = 'Tap again to reset'; setTimeout(() => { $('cxReset').textContent = 'Reset "since reset"'; }, 4000); return; }
+    resetArmed = 0; const lt = tripA.lastT; tripA.reset(); tripA.lastT = lt; saveTripA(); $('cxReset').textContent = 'Reset "since reset"'; paintTrip('tr_a', tripA);
   };
 
   // ---------- Modules tab ----------
@@ -1351,10 +1617,20 @@ if (typeof module !== 'undefined') module.exports = OBD;
     const b = e.target.closest('button'); if (!b) return;
     document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('sel', x === b));
     $('logView').classList.toggle('hide', b.dataset.tab !== 'logger');
+    $('clusterView').classList.toggle('hide', b.dataset.tab !== 'cluster');
     $('modView').classList.toggle('hide', b.dataset.tab !== 'modules');
+    store.set('obd_tab', b.dataset.tab);
+    if (b.dataset.tab === 'cluster' && session) paintCluster({}, session.latest);
     $('tiles').classList.toggle('hide', b.dataset.tab !== 'logger'); $('alerts').classList.toggle('hide', b.dataset.tab !== 'logger');
     if (b.dataset.tab !== 'logger') $('history').classList.add('hide');
   };
+  updateConnectUi(); syncCx();
+  { const want = store.get('obd_tab'); const tb = want && document.querySelector(`#tabs button[data-tab="${want}"]`); if (tb) tb.click(); }
+  if (navigator.bluetooth) findRemembered().then(d => {
+    if (!d) return;
+    remembered = d; updateConnectUi();
+    if (!session) { setStatus('Connecting to ' + (d.name || 'your adapter') + '...'); begin(new BleTransport(d)); }
+  });
   { const saved = store.get('obd_factory_ab'); loadFactory(saved || FACTORY_AB, saved && saved !== FACTORY_AB ? 'your loaded file' : 'built in (Ford, from your VIN)'); }
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'visible' && session?.running) { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {} }
