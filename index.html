@@ -294,7 +294,7 @@ table.trip td b{font-weight:700}
 // OBD core: ELM327 protocol, PID decoding, VIN/DTC parsing, alerts, CSV.
 // No DOM access here so it can be tested in node.
 const OBD = (() => {
-  const VERSION = '1.7.0';
+  const VERSION = '1.7.1';
   const C2F = c => c * 9 / 5 + 32;
   const trimPct = b => (b - 128) * 100 / 128;
 
@@ -1441,9 +1441,10 @@ if (typeof module !== 'undefined') module.exports = OBD;
     const gear = s.trans_gear == null ? '' : 'Gear ' + (s.trans_gear >= 4 ? 'OD' : s.trans_gear);
     const tcc = s.tcc_slip_rpm == null || !(s.trans_gear >= 3) ? '' : Math.abs(s.tcc_slip_rpm) < 60 ? ' · converter locked' : ` · slip ${Math.round(s.tcc_slip_rpm)}`;
     $('cx_gear').textContent = gear + tcc || ' ';
-    $('cx_inst').textContent = tripD.inst == null ? (s.speed_mph != null && s.speed_mph <= 3 && tripD.gph != null ? f1(tripD.gph, 2) : '--') : tripD.inst >= 99 ? '99+' : f1(tripD.inst);
-    $('cx_inst').parentElement.querySelector('.r').textContent = tripD.inst == null && tripD.gph != null && s.speed_mph != null && s.speed_mph <= 3 ? 'gal/hr idle' : 'mpg';
-    const ib = $('cx_instBar'); ib.style.width = (tripD.inst == null ? 0 : Math.min(100, tripD.inst / 30 * 100)) + '%';
+    const stopped = s.speed_mph != null && s.speed_mph <= 3;
+    $('cx_inst').textContent = stopped ? '0.0' : tripD.inst == null ? '--' : tripD.inst >= 99 ? '99+' : f1(tripD.inst);
+    $('cx_inst').parentElement.querySelector('.r').textContent = stopped && tripD.gph != null ? `mpg · idling ${f1(tripD.gph, 2)} gal/hr` : 'mpg';
+    const ib = $('cx_instBar'); ib.style.width = (stopped || tripD.inst == null ? 0 : Math.min(100, tripD.inst / 30 * 100)) + '%';
     ib.className = tripD.inst == null ? '' : tripD.inst < 10 ? 'warn' : 'ok';
     $('cx_avg').textContent = f1(tripD.mpg);
     const lvl = fuelHist.length ? [...fuelHist].sort((a, b) => a - b)[fuelHist.length >> 1] : s.fuel_level_pct;
