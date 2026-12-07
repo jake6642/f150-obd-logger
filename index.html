@@ -93,6 +93,9 @@ table.trip td{text-align:right;padding:6px 0;border-top:1px solid var(--line)}
 table.trip td b{font-weight:700}
 .set{display:grid;grid-template-columns:1fr auto;gap:10px 12px;align-items:center;margin-top:10px;font-size:14px}
 .set input[type=number]{width:96px;font:inherit;padding:8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);text-align:right}
+.seg2{display:inline-flex;margin-top:6px;background:var(--btn);border-radius:99px;padding:2px;gap:2px;font-size:11px;font-weight:600}
+.seg2 span{padding:3px 8px;border-radius:99px;color:var(--mute)}
+.seg2 span.on{background:var(--accent);color:#04121f}
 @media (max-width:380px){.cx .big .v{font-size:36px}.cx .v2{font-size:23px}}
 </style>
 </head>
@@ -219,7 +222,7 @@ table.trip td b{font-weight:700}
   </div>
   <div class="card">
     <div class="cx-row">
-      <div><div class="l">Instant</div><div class="v2" id="cx_inst">--</div><div class="r">mpg</div></div>
+      <div><div class="l">Instant</div><div class="v2" id="cx_inst">--</div><div class="r" id="cx_instUnit">mpg</div><div class="seg2" id="cx_instMode" aria-label="Instant shows driving mpg or idle fuel burn"><span data-m="run">Driving</span><span data-m="idle">Idle</span></div></div>
       <div><div class="l">This drive</div><div class="v2" id="cx_avg">--</div><div class="r">mpg average</div></div>
       <div><div class="l">Range</div><div class="v2" id="cx_range">--</div><div class="r" id="cx_rangeSub">miles to empty</div></div>
     </div>
@@ -294,7 +297,7 @@ table.trip td b{font-weight:700}
 // OBD core: ELM327 protocol, PID decoding, VIN/DTC parsing, alerts, CSV.
 // No DOM access here so it can be tested in node.
 const OBD = (() => {
-  const VERSION = '1.7.1';
+  const VERSION = '1.7.2';
   const C2F = c => c * 9 / 5 + 32;
   const trimPct = b => (b - 128) * 100 / 128;
 
@@ -1442,8 +1445,10 @@ if (typeof module !== 'undefined') module.exports = OBD;
     const tcc = s.tcc_slip_rpm == null || !(s.trans_gear >= 3) ? '' : Math.abs(s.tcc_slip_rpm) < 60 ? ' · converter locked' : ` · slip ${Math.round(s.tcc_slip_rpm)}`;
     $('cx_gear').textContent = gear + tcc || ' ';
     const stopped = s.speed_mph != null && s.speed_mph <= 3;
-    $('cx_inst').textContent = stopped ? '0.0' : tripD.inst == null ? '--' : tripD.inst >= 99 ? '99+' : f1(tripD.inst);
-    $('cx_inst').parentElement.querySelector('.r').textContent = stopped && tripD.gph != null ? `mpg · idling ${f1(tripD.gph, 2)} gal/hr` : 'mpg';
+    const idle = stopped && tripD.gph != null;
+    $('cx_inst').textContent = idle ? f1(tripD.gph, 2) : stopped ? '0.0' : tripD.inst == null ? '--' : tripD.inst >= 99 ? '99+' : f1(tripD.inst);
+    $('cx_instUnit').textContent = idle ? 'gal/hr burned' : 'mpg';
+    $('cx_instMode').querySelectorAll('span').forEach(e => e.classList.toggle('on', s.speed_mph != null && (e.dataset.m === 'idle') === stopped));
     const ib = $('cx_instBar'); ib.style.width = (stopped || tripD.inst == null ? 0 : Math.min(100, tripD.inst / 30 * 100)) + '%';
     ib.className = tripD.inst == null ? '' : tripD.inst < 10 ? 'warn' : 'ok';
     $('cx_avg').textContent = f1(tripD.mpg);
